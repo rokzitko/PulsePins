@@ -176,11 +176,7 @@ const char *index_html = R"HTML(<!doctype html>
               <option>10M</option>
               <option>5M</option>
               <option>lj</option>
-              <option>ilj</option>
-              <option>ih</option>
               <option>il</option>
-              <option>i2h</option>
-              <option>i2l</option>
             </select>
           </label>
           <label>int_clk profile
@@ -197,11 +193,7 @@ const char *index_html = R"HTML(<!doctype html>
               <option>10M</option>
               <option>5M</option>
               <option>lj</option>
-              <option>ilj</option>
-              <option>ih</option>
               <option>il</option>
-              <option>i2h</option>
-              <option>i2l</option>
             </select>
           </label>
         </div>
@@ -841,24 +833,10 @@ const char *app_js = R"JS((() => {
     ms: { label: 'ms', scale: 1000n },
     s: { label: 's', scale: 1n },
   };
+  // Numeric presets are already parsed by parseFrequencyText.
   const pllProfileTriplets = new Map([
-    ['100M', [1n, 20n, 10n]],
-    ['80M', [1n, 16n, 10n]],
-    ['75M', [1n, 21n, 14n]],
-    ['60M', [1n, 18n, 15n]],
-    ['50M', [1n, 20n, 20n]],
-    ['40M', [1n, 20n, 25n]],
-    ['25M', [1n, 20n, 40n]],
-    ['30M', [1n, 21n, 35n]],
-    ['20M', [1n, 20n, 50n]],
-    ['10M', [1n, 20n, 100n]],
-    ['5M', [1n, 20n, 200n]],
-    ['lj', [1n, 20n, 10n]],
-    ['ilj', [1n, 17n, 13n]],
-    ['ih', [3n, 71n, 13n]],
+    ['lj', [2n, 24n, 6n]],
     ['il', [5n, 79n, 17n]],
-    ['i2h', [7n, 223n, 17n]],
-    ['i2l', [9n, 271n, 23n]],
   ]);
 
   function formatHex(value, width = 8) {

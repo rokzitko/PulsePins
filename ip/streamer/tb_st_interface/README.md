@@ -6,6 +6,10 @@ and compares the public output stream under unrelated clocks and randomized
 gating. It requires exact delivery, clean completion and the final output value.
 Input durations are bounded; the test never forces internal decoder counters.
 
+`test7` writes `INIT_VAL` during acknowledgement capture and again on the
+reload edge. It offers input immediately and checks that the decoder uses
+the latest committed value for all four samples of a relative operation.
+
 `test10`/`test11` cover trigger integration with both relative clock rates.
 See `../tb_chain_trigger/README.md` for
 the complete trigger matrix and mutation-test commands.

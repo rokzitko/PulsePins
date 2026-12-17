@@ -211,6 +211,8 @@ Bindings that wrap MMIO-backed hardware objects own long-lived board resources. 
 
 The board-native API exposes the structured C++ option types used by clock and trigger helpers. Use `pp.PllOptions()` with `profile`, `charge_pump`, and `bandwidth` for `pll_core_clk.set_core_clk(...)` and `pll_int_clk.set_int_clk(...)`. Use `pp.TriggerOptions()` with `mode`, invert fields, and mask fields for `trigger(...)` and `trigger.set(...)`; `mode` values come from `pp.TriggerModeOption`, for example `pp.TriggerModeOption.external`. Optional fields use `None` when unset.
 
+The PLL wrappers validate [profiles](pllcalc.md) before programming. Standalone wrappers constructed with just the lightweight bridge mapping lack the `FPGA` owner's lock-status reader. Low-level `pll.set_N`, `set_M`, and `set_C` accept counts from 2 through 510 and check only the individual counter, not the combined clock profile.
+
 Python method defaults match the C++ defaults for `loc.read(...)`, `loc.write(...)`, `mm.get_ptr(...)`, `mm.get_loc(...)`, `streamer_fifo.out(...)`, and `streamer_dma.send_sequence(...)`.
 
 The Python bindings expose the shared C++ sequence-preparation helpers as `pp.prepare_sequence_for_streaming(...)` and `pp.prepare_sequence_for_readback_check(...)`. These are the preferred helpers when Python code needs the same appended-final, inferred-final, and normalized readback-reference behavior as the C++ streaming workflow. `streamer_control.trigger_clear()` is also available for forced-trigger cleanup.

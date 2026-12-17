@@ -1,5 +1,6 @@
 // Decoder reference regression: all operations, shifts at 0/31/32, zero-length
-// runs, PRNG/relative-operation composition, randomized stalls, reset/reload in flight.
+// runs, back-to-back samples, PRNG/relative-operation composition, randomized stalls,
+// reset/reload in flight.
 `timescale 1ns/1ps
 `include "../config.vh"
 module tb_decoder_reference;
@@ -21,7 +22,7 @@ module tb_decoder_reference;
     if (dut.curr_cnt != 0 && reset) reset_cancels++;
     if (dut.curr_cnt != 0 && reload_initial) reload_cancels++;
   end
-  bit random_stalls = 1;
+  bit random_stalls = 0;
   always @(negedge clk) out_almost_full = random_stalls && ($urandom_range(0, 3) == 0);
   always @(posedge clk) begin
     #1ps;
@@ -52,6 +53,32 @@ module tb_decoder_reference;
     wait(received == reference_count);
     repeat (8) @(negedge clk);
   endtask
+  // Keep the show-ahead input valid through every transition, including PRNG
+  // to relative operations. The scoreboard above checks each word as usual.
+  localparam int BURST_LENGTH = 256;
+  int consecutive_samples = 0;
+  task automatic single_sample_burst;
+    @(negedge clk);
+    for (int n = 0; n < BURST_LENGTH; n++) begin
+      in_valid = 1;
+      in_counter = 1;
+      in_control = (n % 11) << BIT_MODE_LO;
+      in_control[BIT_PRNG] = (n % 7 < 2);
+      in_data = n % 11 >= 9 ? n % 34 : (32'h80000001 ^ n);
+      reference_run(in_control, in_counter, in_data);
+      @(posedge clk);
+      assert(in_rdreq) else $fatal(1, "input bubble at single-sample run %0d", n);
+      @(negedge clk);
+      if (n > 0) begin
+        assert(out_wrreq) else $fatal(1, "output bubble at single-sample run %0d", n-1);
+        consecutive_samples++;
+      end
+    end
+    in_valid = 0;
+    @(negedge clk);
+    assert(out_wrreq && received == BURST_LENGTH) else $fatal(1, "missing final burst sample");
+    consecutive_samples++;
+  endtask
   logic [31:0] ctrl, data;
   int count, old_received;
   integer fh;
@@ -59,6 +86,8 @@ module tb_decoder_reference;
     for (int op = 0; op <= 10; op++) observed_modes[op] = 0;
     reference_reset(initial_data);
     repeat (5) @(negedge clk); reset = 0;
+    single_sample_burst();
+    random_stalls = 1;
     for (int op = 0; op <= 10; op++) send(op << 4, 3, 32'h80000001);
     for (int shift = 0; shift <= 32; shift++) begin
       send(0, 1, 32'h80000001); send(9 << 4, 1, shift);
@@ -74,6 +103,28 @@ module tb_decoder_reference;
     drain();
     assert(reference_modes == '1 && reference_random_samples > 0 && stalls > 0 && zero_runs > 0) else
       $fatal(1, "missing decoder operation/random/stall/zero-run coverage");
+
+    // Cancel a maximum-length PRNG run after exactly one sample. Reload must
+    // neither consume the next random word nor restart the generator.
+    random_stalls = 0;
+    old_received = received;
+    @(negedge clk);
+    in_control = 1 << BIT_PRNG; in_counter = '1; in_data = 32'h1234; in_valid = 1;
+    reference_run(in_control, 1, in_data);
+    @(posedge clk);
+    assert(in_rdreq) else $fatal(1, "maximum-length run not accepted");
+    @(negedge clk); in_valid = 0;
+    @(negedge clk);
+    assert(out_wrreq) else $fatal(1, "missing sample before reload");
+    reload_initial = 1;
+    @(negedge clk);
+    assert(!out_wrreq) else $fatal(1, "sample emitted during reload");
+    reload_initial = 0;
+    reference_previous = initial_data;
+    send(1 << BIT_PRNG, 1, 32'h5678);
+    drain();
+    tb_require_scenario("prng_samples_across_reload", received - old_received, 2);
+
     for (int reload = 0; reload < 2; reload++) begin
       old_received = received;
       send(0, 100, 32'hdeadbeef);
@@ -90,6 +141,7 @@ module tb_decoder_reference;
       resets_in_flight++;
     end
     assert(resets_in_flight == 2) else $fatal(1, "missing in-flight cancellation");
+    tb_require_scenario("consecutive_single_sample_runs", consecutive_samples, BURST_LENGTH);
     for (int op = 0; op <= 10; op++) tb_require_scenario($sformatf("output_mode_%0d", op), observed_modes[op]);
     tb_require_scenario("prng_outputs_checked", prng_outputs);
     tb_require_scenario("zero_length_accepts", zero_runs);

@@ -48,6 +48,17 @@ always @(posedge clk) begin
     $time, reset, valid, dut.ctr_total, dut.ctr_total_r, result);
 end
 
+task automatic check_lengths(input logic [31:0] sum, sum2);
+  addr <= 3'd5;
+  #1;
+  assert(result == sum) cov_read_addresses[addr] = 1;
+    else $fatal(1, "length sum %0d, expected %0d", result, sum);
+  addr <= 3'd6;
+  #1;
+  assert(result == sum2) cov_read_addresses[addr] = 1;
+    else $fatal(1, "squared length sum %0d, expected %0d", result, sum2);
+endtask
+
 initial begin
   reset <= 1;
   valid <= 0;
@@ -93,19 +104,36 @@ initial begin
   #1;
   assert(result == 2) cov_read_addresses[addr] = 1; else $fatal;
 
-  addr <= 3'b101; // ctr_pkt_len_sum
-  #1;
-  assert(result == 5) cov_read_addresses[addr] = 1; else $fatal;
+  check_lengths(5, 13);
 
-  addr <= 3'b110; // ctr_pkt_len_sum2
+  // Latch during a four-tick packet. One idle tick separates it from a
+  // one-tick packet. Neither may leak into the in-flight snapshot.
+  valid <= 1;
+  #3;
+  latch <= 1;
   #1;
-  assert(result == 13) cov_read_addresses[addr] = 1; else $fatal;
+  latch <= 0;
+  valid <= 0;
+  #1;
+  valid <= 1;
+  #1;
+  valid <= 0;
+  #12;
+  addr <= 3'd1;
+  #1;
+  assert(result == 8) else $fatal(1, "missing mid-packet snapshot: valid ticks %0d", result);
+  check_lengths(5, 13);
+  latch <= 1;
+  #1;
+  latch <= 0;
+  #12;
+  check_lengths(10, 30);
 
   tb_require_scenario("valid_cycles", cov_samples, 5);
   tb_require_scenario("idle_cycles", cov_idle, 5);
   tb_require_scenario("packet_starts", cov_begins, 2);
   tb_require_scenario("packet_ends", cov_ends, 2);
-  tb_require_scenario("latched_statistics", cov_latches);
+  tb_require_scenario("latched_statistics", cov_latches, 3);
   tb_require_scenario("statistics_checked", $countones(cov_read_addresses), 7);
   #20 $finish;
 end

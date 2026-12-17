@@ -43,6 +43,25 @@ seq_counter #(
   .result
 );
 
+// A one-bit window counts every sample, including consecutive hits on one bin.
+wire [1:0] ones_result;
+seq_counter #(
+  .width_bus(2),
+  .width_ctr(4)
+) single_bit (
+  .clk(clk),
+  .clk_reset(reset),
+  .d_clk(clk),
+  .d_cdc_reset(reset),
+  .reset,
+  .d,
+  .valid,
+  .latch,
+  .high_low,
+  .addr(1'b1),
+  .result(ones_result)
+);
+
 wire cov_input_bit = d, cov_latch = latch;
 `include "../sample_coverage.svh"
 
@@ -69,6 +88,14 @@ task automatic write_serial;
   end
 endtask
 
+task automatic take_snapshot;
+  @(negedge clk);
+  latch <= 1;
+  @(negedge clk);
+  latch <= 0;
+  repeat (12) @(posedge clk);
+endtask
+
 task automatic check;
   input logic [LEN-1:0] v;
   input logic [31:0] expected;
@@ -82,6 +109,18 @@ task automatic check;
     cov_read_checks++;
     cov_read_addresses[addr] = 1;
   end
+endtask
+
+int cov_ones_checks = 0;
+task automatic check_ones(input logic [3:0] expected);
+  logic [1:0] low;
+  low = ones_result;
+  high_low <= 1;
+  #2;
+  assert({ones_result, low} == expected)
+    else $fatal(1, "ones=%d expected=%d", {ones_result, low}, expected);
+  cov_ones_checks++;
+  high_low <= 0;
 endtask
 
 logic [0:LEN-1] data;
@@ -98,12 +137,14 @@ initial begin
   reset <= 0;
   #1;
   write_serial(data);
-  #12;
-  latch <= 1;
-  #1;
-  latch <= 0;
-  #12;
+  // Latch on the third edge after the last sample. The snapshot sees the
+  // counts before that edge's increment, excluding the final 1 and 111.
+  repeat (2) @(posedge clk);
+  take_snapshot();
+  check(3'b111, 2);
+  check_ones(11);
 
+  take_snapshot();
   check(3'b000, 3);
   check(3'b001, 3);
   check(3'b010, 3);
@@ -112,12 +153,22 @@ initial begin
   check(3'b101, 3);
   check(3'b110, 2);
   check(3'b111, 3); // sum=22=24-(length-1)
+  check_ones(12);
   $display("series 1 ok");
 
-  tb_require_scenario("valid_samples", cov_samples, LEN);
-  tb_require_scenario("completed_bursts", cov_ends);
-  tb_require_scenario("snapshots", cov_latches);
-  tb_require_scenario("verified_results", cov_read_checks, 8);
+  // The valid gap breaks the rolling window. The next 24 ones produce
+  // 22 more triples and wrap the four-bit counter from 12 to 4.
+  write_serial('1);
+  repeat (4) @(posedge clk);
+  take_snapshot();
+  check(3'b111, 25);
+  check_ones(4);
+
+  tb_require_scenario("valid_samples", cov_samples, 2*LEN);
+  tb_require_scenario("completed_bursts", cov_ends, 2);
+  tb_require_scenario("snapshots", cov_latches, 3);
+  tb_require_scenario("verified_results", cov_read_checks, 10);
+  tb_require_scenario("single_bit_counts", cov_ones_checks, 3);
   for (int bin = 0; bin < 8; bin++) tb_require_scenario($sformatf("histogram_%0d", bin), cov_read_addresses[bin]);
   #2 $finish;
 end

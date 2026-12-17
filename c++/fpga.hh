@@ -203,11 +203,13 @@ public:
     pio_cfg(dev_lw, address_map::lw::pio_cfg.base, "pio_cfg"),
     elapsed(dev_lw, address_map::lw::pio_elapsed, "elapsed"),
     v(_v),
-    trig_int(dev_lw, address_map::lw::pio_trig_int, true, "trig_int"),
+    trig_int(dev_lw, address_map::lw::pio_trig_int, false, "trig_int"),
     trig_ext(dev_lw, address_map::lw::pio_trig_monitor, "trig_ext"),
-    pll_core(dev_lw, "pll_core"),
-    pll_int(dev_lw, "pll_int")
+    pll_core(dev_lw, "pll_core", [this] { return mgr.gpio_read(); }),
+    pll_int(dev_lw, "pll_int", [this] { return mgr.gpio_read(); })
     {
+      wait_for_pll_lock([this] { return mgr.gpio_read(); }, false);
+      trig_int.write(0);
       check_version(expected_version);
       sync_cfg_from_hardware();
     }
@@ -219,7 +221,7 @@ public:
   }
 
   ~FPGA() noexcept {
-    if (v.veryverbose) {
+    if (v.veryverbose && pll_ready(mgr.gpio_read(), false)) {
       std::cout << "Elapsed time (since last reset): " << elapsed.seconds() << "s" << std::endl;
     }
   }

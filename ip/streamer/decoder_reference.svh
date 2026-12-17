@@ -5,7 +5,7 @@ int reference_count = 0;
 logic [31:0] reference_previous;
 logic [63:0] reference_s0, reference_s1;
 logic [10:0] reference_modes = 0;
-int reference_random_samples = 0;
+int reference_random_samples = 0; // samples requested with BIT_PRNG, including reduced builds
 
 task automatic reference_reset(input logic [31:0] initial_value);
   reference_count = 0;
@@ -24,8 +24,12 @@ function automatic logic [31:0] reference_operation(input int op,
     4: reference_operation = ~previous;
     5: reference_operation = previous & value;
     8: reference_operation = ~(previous ^ value);
+`ifdef DISABLE_VARIABLE_SHIFTS
+    9, 10: reference_operation = value;
+`else
     9: reference_operation = value >= 32 ? 0 : previous * (64'd1 << value);
     10: reference_operation = value >= 32 ? 0 : {32'b0, previous} / (64'd1 << value);
+`endif
     default: reference_operation = value;
   endcase
 endfunction
@@ -40,10 +44,12 @@ task automatic reference_run(input logic [31:0] ctrl, count, data);
     if (count != 0 && op <= 10) reference_modes[op] = 1;
     for (int n = 0; n < count; n++) begin
       if (ctrl[BIT_PRNG]) begin
+`ifndef DISABLE_PRNG
         value = reference_s0 + reference_s1;
         mixed = reference_s0 ^ reference_s1;
         reference_s0 = {reference_s0[8:0], reference_s0[63:9]} ^ mixed ^ (mixed << 14);
         reference_s1 = {mixed[27:0], mixed[63:28]};
+`endif
         reference_random_samples++;
       end
       assert(reference_count < 16384) else $fatal(1, "reference sequence too long");

@@ -22,8 +22,8 @@ Use single-bit synchronizers for individual flags or toggles. Use a dual-clock F
 | Name | RTL name / location | Function | Typical nominal value |
 | ---- | ------------------- | -------- | --------------------- |
 | `ref_clk` | [`pulsepins.sv`]({{ source_file("pulsepins.sv") }}) | board reference clock from `FPGA_CLK1_50` | 50 MHz |
-| `core_clk` | [`pulsepins.sv`]({{ source_file("pulsepins.sv") }}), Qsys/Platform Designer | main system/control clock | 100 MHz default |
-| `int_clk` | [`pulsepins.sv`]({{ source_file("pulsepins.sv") }}), PLL output | internal candidate streaming clock | 100 MHz default |
+| `core_clk` | [`pulsepins.sv`]({{ source_file("pulsepins.sv") }}), Qsys/Platform Designer | main system/control clock | 150 MHz build target |
+| `int_clk` | [`pulsepins.sv`]({{ source_file("pulsepins.sv") }}), PLL output | internal candidate streaming clock | 150 MHz build target |
 | `streamer_clk` | [`pulsepins.sv`]({{ source_file("pulsepins.sv") }}), streamer path | active output/streaming clock | selected source |
 | `ext_clk` | concept in C++; physical `EXT_CLKp` in RTL | external candidate source for `streamer_clk` | user supplied |
 | `clean_clk` | [`pulsepins.sv`]({{ source_file("pulsepins.sv") }}) | regenerated external clock from simple PLL cleaner | depends on external clock |
@@ -31,6 +31,8 @@ Use single-bit synchronizers for individual flags or toggles. Use a dual-clock F
 | `cnt_clk` | [`freq_meter.sv`]({{ source_file("ip/freq_meter/freq_meter.sv") }}) | frequency-meter reference/gate clock | tied to `ref_clk` |
 | `avs_clk` | [`freq_meter.sv`]({{ source_file("ip/freq_meter/freq_meter.sv") }}) | frequency-meter Avalon-MM clock | system integration defined |
 | `clk` in `ts_core` | [`ts_core.sv`]({{ source_file("ip/ts_core/ts_core.sv") }}) | timestamp timebase clock | integration defined |
+
+The two PLLs in [`base_hps.qsys`]({{ source_file("base_hps.qsys") }}) target 150 MHz (approximately 6.667 ns). With the internal source selected, `STREAMER_FROM_INT` is the clock to check for playback timing. The decoder expands runs before the output FIFO and supplies at most one sample per `core_clk` cycle, so sustained playback requires `core_clk` at least as fast as `streamer_clk` and enough encoded input. The domains still cross through the dual-clock FIFO even at equal frequencies.
 
 ## Top-level clock tree
 
@@ -74,7 +76,7 @@ Clock-select control at top level:
 
 | Clock | Main consumers |
 | ----- | -------------- |
-| `ref_clk` | PLL lock/hold logic, frequency-meter reference, low-rate utility logic, heartbeat/activity timing, crystal-derived PPS path |
+| `ref_clk` | PLL reconfiguration and lock/hold logic, frequency-meter reference, low-rate utility logic, heartbeat/activity timing, crystal-derived PPS path |
 | `core_clk` | Qsys/Platform Designer system, Avalon-MM control, reset release, control-side helpers |
 | `int_clk` | candidate source for `streamer_clk`, frequency-meter observed channel |
 | `streamer_clk` | output FIFO read side, trigger chain, strobe generation, readback, counter data clock |
@@ -90,6 +92,14 @@ Clock-select control at top level:
 | ----- | ----------- | ---------- | -------------------- |
 | `core_clk` | `pll_core_clk` | `-core_pll` | `PP_CORE_PLL` |
 | `int_clk` | `pll_int_clk` | `-int_pll` | `PP_INT_PLL` |
+
+Both PLL reconfiguration controllers use the free-running 50 MHz `clk_0` reference and its reset, on the master side of `mm_clock_crossing_bridge_0`. The slave side and HPS bridges use `core_clk`. Keeping `mgmt_clk` on the reference lets the controllers keep running while the core PLL relocks and respects the [Cyclone V dynamic configuration clock limit](https://docs.altera.com/r/docs/683801/current/cyclone-v-device-datasheet/pll-specifications) of 100 MHz.
+
+The CLI validates both PLL profiles and tuning fields before opening the FPGA mappings. Before accessing the bridges at startup and the PLL registers after reset, the FPGA wrapper checks the direct HPS FPGA-manager `gp_in` signals. It requires core lock and qualified core ready, deasserted reset hold and synchronized reset output, plus internal lock for `int_clk`. After each reconfiguration it allows 2 ms for settling and checks again. A missing lock times out after 10 ms **without reading the stalled PLL slave**. This check cannot interrupt an Avalon transaction that has already stalled.
+
+Without PLL options or environment overrides, the CLI does not write new PLL counters. An S2F reset can still restore both PLLs to their fitted frequencies. Select the source and perform any resets **before** programming runtime frequencies. After a later reset, check `core_clk`, `int_clk`, and `streamer_clk` and [reapply the required profiles](ppreset.md#runtime-clock-settings) before testing.
+
+Environment overrides apply to every newly started tool. Use `unset PP_CORE_PLL PP_INT_PLL` to clear them. If a board hangs during clock reconfiguration, recover with the boot image and clear those overrides before starting any tools.
 
 Files:
 
@@ -122,7 +132,7 @@ Sequence used by software when a source change is requested:
 
 PLL programming and clock-source selection are separate operations.
 
-`FPGA::set_clk()` only performs the reset-wrapped source-switch sequence when the caller explicitly requested a source change through `ClockSelectionOptions`.
+`FPGA::set_clk()` pulses reset for every explicit source request, even when the requested source is already selected. Without a request it only pulses reset to repair an invalid selector.
 
 `ppwebgui` exposes the same source-switch path through `POST /api/clocking`, and keeps the applied clock choice in tracked controller state so later reset and stream operations reuse the updated source/profile settings instead of falling back to startup-only config. If startup used no explicit source request or a raw `-clk` selector, that state stays tracked as read-only until the user explicitly applies a managed `int_clk` or `ext_clk` choice.
 
@@ -159,6 +169,9 @@ Streamer facts:
 - Avalon-written static streamer configuration (initial value, qout override/select, gating, and
   stop-on-buffer-error setting) crosses into `streamer_clk` through a coherent latest-value CDC update
   and is applied only while the streamer is idle or held in streamer reset
+- `INIT_VAL` carries a 32-bit sequence number. The streamer returns the number it committed.
+  The decoder reloads only on a matching acknowledgement. A newer write keeps idle ingress
+  blocked until its own acknowledgement arrives, even if it coincides with the earlier reload.
 - runtime trigger, stop, gate, and trigger-input levels are synchronized before use in `streamer_clk`
 - software-visible streamer-domain status/data readbacks are synchronized snapshots in the Avalon
   clock domain
@@ -237,6 +250,12 @@ CDC structure in [`ip/freq_meter/freq_meter.sv`]({{ source_file("ip/freq_meter/f
 
 Reset release is domain-specific.
 
+For the Cyclone V build, [`pulsepins.tcl`]({{ source_file("pulsepins.tcl") }}) places the final
+`rst_controller_001` synchronizer register at `FF_X6_Y36_N32` near the global network input.
+This shortens the route to the core interconnect's asynchronous clears without adding a reset
+cycle. If Platform Designer renumbers reset controllers, verify the assignment against the core
+reset source in the fitter report and recheck recovery and removal.
+
 ## CDC and reset helper blocks
 
 | File | Function |
@@ -313,7 +332,6 @@ PulsePins uses:
 | board/user/HPS peripheral input ports | no FPGA-owned external setup/hold contract |
 | board/user/HPS peripheral output ports | no FPGA-owned external setup/hold contract |
 | `u_clkctrl|auto_generated|sd2|clkselect[0/1]` | clock-select control path |
-| `*pll_reconfig*` | PLL reconfiguration control path |
 
 ### Scope of the SDC
 
@@ -324,9 +342,16 @@ The SDC covers:
 - streamer-clock mux output modeling with self-checking post-map TimeQuest pin names
 - asynchronous CDC grouping between the independently controlled clock domains used by control, reference/gate, internal streamer, and clean/external streamer logic
 - explicit false-path treatment for board/user/HPS peripheral ports that do not have an FPGA-owned external timing contract
-- exclusion of mux-select and PLL-reconfiguration control paths from ordinary timing analysis
+- exclusion of mux-select controls from ordinary timing analysis; the PLL management logic is timed at 50 MHz
 
 The async clock groups are timing exceptions only. They tell TimeQuest not to enforce a synchronous setup/hold relationship across those clocks; they do not make the crossing safe. RTL must use an appropriate CDC structure or a documented software-stable protocol.
+
+The `INIT_VAL` return path uses `cdc_bus_update` with `SAMPLE_AHEAD` and `dst_accept` tied high.
+The source holds the tag until acknowledged. The core samples it alongside the second request
+synchronizer stage and registers the comparison alongside `dst_valid`. Only the qualified result
+can affect FIFO reads. This keeps the comparison off the FIFO address path without delaying reload.
+Check `report_net_delay` in TimeQuest for all 128 tag bits (four streamers × 32 bits). The 4 ns
+limit leaves room for clock skew and register timing within one 150 MHz core period.
 
 For block-level latency and CDC visibility behavior, see [RTL latency and timing](latency.md).
 
@@ -347,7 +372,7 @@ Examples covered by those groups include:
 | mux exclusivity | internal and external streamer sources are declared logically exclusive |
 | CDC clock grouping | core/control, reference/gate, internal-streamer, and clean/external-streamer clock domains are declared asynchronous |
 | board/user/HPS peripheral ports | external port timing is excepted; internal post-buffer and pre-output-buffer logic remains timed |
-| control-path timing | clock-select and PLL-reconfiguration paths are marked false |
+| control-path timing | clock-select pins are marked false; PLL management uses the reference domain |
 
 If the top-level clock tree changes, [`pulsepins.sdc`]({{ source_file("pulsepins.sdc") }}) must be reviewed together with the RTL.
 

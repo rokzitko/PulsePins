@@ -70,6 +70,14 @@ set_clock_groups -asynchronous \
   -group $CLEAN_STREAMER_DOMAIN \
   -group $HPS_PERIPH_DOMAIN
 
+# The return tag is sampled alongside the second request synchronizer flop.
+# Reserve the rest of the 6.666 ns core period for clock skew, tCO and setup.
+set RELOAD_TAG_SAMPLES [require_collection_size RELOAD_TAG_SAMPLES \
+  [get_registers -nowarn {*|initial_reload_ack_cdc_inst|*sample[*]*}] 128]
+set_net_delay -max 4.000 \
+  -from [get_registers {*|initial_reload_ack_cdc_inst|src_send_data[*]*}] \
+  -to $RELOAD_TAG_SAMPLES
+
 
 # Board/user/HPS peripheral ports below have no single board-level setup/hold
 # contract to the FPGA timing clocks. Internal paths are still timed after the
@@ -86,5 +94,3 @@ set_false_path -to $BOARD_ASYNC_OUTPUT_PORTS
 set STREAMER_CLKSELECT [require_collection_size STREAMER_CLKSELECT \
   [get_pins -nowarn {u_clkctrl|auto_generated|sd2|clkselect[0] u_clkctrl|auto_generated|sd2|clkselect[1]}] 2]
 set_false_path -to $STREAMER_CLKSELECT
-
-set_false_path -through [get_pins -compatibility_mode {*pll_reconfig*}]

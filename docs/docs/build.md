@@ -57,13 +57,23 @@ Important outputs:
 * `pulsepins.sof` - SRAM Object File; Quartus-generated volatile FPGA programming image used for direct FPGA programming/debug loading
 * `pulsepins.rbf` - Raw Binary File; compact FPGA configuration bitstream used for boot/runtime deployment, including `FPGA-writeConfig` and boot-partition workflows
 
-`QDIR` can be overridden to point to a local Quartus `bin` directory, and `Makefile.local` can provide local overrides without changing the tracked build file. Qsys tools are resolved from the sibling `sopc_builder/bin` directory through `QUARTUS_ROOT` and `QSYS_DIR`, so the FPGA build does not rely on global `PATH` for Quartus tools. The top-level FPGA build runs [`scripts/check_quartus_timing.py`]({{ source_file("scripts/check_quartus_timing.py") }}) after Quartus compilation by default. Use `make CHECK_QUARTUS_TIMING=0` only for local/debug builds where timing signoff should be skipped deliberately.
+`QDIR` can be overridden to point to a local Quartus `bin` directory, and `Makefile.local` can provide local overrides without changing the tracked build file. Qsys tools are resolved from the sibling `sopc_builder/bin` directory through `QUARTUS_ROOT` and `QSYS_DIR`, so the FPGA build does not rely on global `PATH` for Quartus tools. By default, the top-level FPGA build runs [`scripts/check_quartus_timing.py`]({{ source_file("scripts/check_quartus_timing.py") }}) after Quartus compilation and before RBF conversion, including on retries that reuse an existing SOF. A failed check leaves any previous RBF in place. Use `make CHECK_QUARTUS_TIMING=0` only for local/debug builds where timing signoff should be skipped deliberately.
 
 Clocking is a central part of the hardware build. The hardware design uses PLL-generated `core_clk` and `int_clk`, a
 selectable `streamer_clk` path, and explicit top-level timing constraints in [`pulsepins.sdc`]({{ source_file("pulsepins.sdc") }}). For the detailed clocking
 model and software clock control, see `clock_domain.md`.
 
 After a Quartus build, run `make timing-check` from the repository root to re-check existing reports without rebuilding. The checker parses the Quartus reports and fails on ignored project SDC constraints, missing streamer generated clocks, PLL clock cross-check warnings, unconstrained paths, or negative timing slack. Use `make timing-sdc-check` for the narrower project-SDC-only check.
+
+For detailed post-fit diagnostics, run `quartus_sta -t report_divclk.tcl` from the repository root. `report_divclk_worst_100.rpt` lists up to 100 distinct setup and recovery endpoints per slow corner for the core PLL and the internal streamer clock after the clock mux. It also reports the worst setup path into the decoder, replay preprocessor, output combiner, CRC and selected counters even when other logic dominates the clock-wide reports. Check both clock periods against the 150 MHz (approximately 6.667 ns) build target in `pulsepins.sta.rpt`.
+
+To check the same fit at the runtime **125 MHz** setting, run `make timing-sdc-check` and then
+`quartus_sta -t scripts/check_runtime_125.tcl` from the repository root. The script applies
+`2,20,4` to both PLLs in memory, checks the 8 ns clocks, and reports the worst setup, hold,
+recovery, removal, pulse width and net delay slack at all four corners. `runtime_125_nets_*.rpt`
+includes all 128 [reload acknowledgement bits](clock_domain.md). The runtime analysis produces
+PLL multiplier warnings (20 instead of the fitted 12). A pass covers the 125 MHz profile only;
+`make timing-check` still checks the fitted 150 MHz clocks used at startup and after reset.
 
 ### C++ build
 

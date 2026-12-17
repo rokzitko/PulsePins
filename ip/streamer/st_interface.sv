@@ -115,6 +115,7 @@ logic [INIT_RELOAD_SEQ_W-1:0] initial_reload_ack_seq_streamer;
 logic [INIT_RELOAD_SEQ_W-1:0] initial_reload_ack_seq_clk;
 logic initial_reload_ack_update_streamer;
 logic initial_reload_ack_valid_clk;
+logic initial_reload_ack_match_clk;
 
 logic qout_select_streamer;
 logic [WIDTH_DATA-1:0] qout_override_streamer;
@@ -167,7 +168,13 @@ logic streamer_idle;
 assign streamer_idle = !trigger_armed_streamer && !stream_active_streamer;
 
 logic streamer_idle_clk;
-wire initial_reload = initial_reload_ack_valid_clk && (initial_reload_ack_seq_clk == initial_reload_seq_clk);
+// Check the held acknowledgement one clock ahead of its valid pulse. A write
+// on the sampling edge supersedes the returning tag, even on counter wrap.
+wire write_initial = avs_s0_write && (st_if_w_t'(avs_s0_address) == INIT_VAL);
+always_ff @(posedge clk)
+  initial_reload_ack_match_clk <= !write_initial && (initial_reload_ack_seq_clk == initial_reload_seq_clk);
+
+wire initial_reload = initial_reload_ack_valid_clk && initial_reload_ack_match_clk;
 logic initial_reload_pending;
 wire block_input_for_initial_reload = initial_reload_pending && streamer_idle_clk;
 
@@ -227,7 +234,8 @@ cdc_bus_update #(
 
 cdc_bus_update #(
   .WIDTH(INIT_RELOAD_SEQ_W),
-  .RESET_VALUE('0)
+  .RESET_VALUE('0),
+  .SAMPLE_AHEAD(1'b1)
 ) initial_reload_ack_cdc_inst (
   .src_clk(streamer_clk),
   .src_reset(streamer_global_reset),

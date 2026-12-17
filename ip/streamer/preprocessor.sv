@@ -58,47 +58,28 @@ module preprocessor
 
   parameter int WIDTH_POSITION = $clog2(MEMORY_POSITIONS);
 
-  logic [WIDTH_TOTAL-1:0]      memory [MEMORY_POSITIONS-1:0];
-  logic [MEMORY_POSITIONS-1:0] memory_valid; // for simulation checking
+  (* ramstyle = "M10K, no_rw_check" *) logic [WIDTH_TOTAL-1:0] memory [MEMORY_POSITIONS-1:0];
   logic [WIDTH_POSITION-1:0]   position;
 
   assign position = control[BIT_POSITIONS_LO+WIDTH_POSITION-1:BIT_POSITIONS_LO];
-
-  always_ff @(posedge clk) begin
-    if (reset) begin
-      memory_valid <= '0;
-    end else if (store) begin
-      memory[position]      <= din;
-      memory_valid[position] <= 1'b1;
-    end
-  end
 
   // -------------------------------------------------------------------------
   // Replay configuration and state
   // -------------------------------------------------------------------------
 
   // length: number of positions to replay (1..MEMORY_POSITIONS); 0 => no replay
-  logic [WIDTH_POSITION:0]  length;
   localparam logic [WIDTH_POSITION:0] MAX_REPLAY_LENGTH = (WIDTH_POSITION+1)'(MEMORY_POSITIONS);
-  localparam logic [WIDTH_POSITION-1:0] FIRST_POSITION = '0;
   wire [WIDTH_POSITION:0] req_len = data[WIDTH_POSITION:0];
   wire req_len_valid = (req_len != '0) && (req_len <= MAX_REPLAY_LENGTH);
-  logic [WIDTH_COUNTER-1:0] repetitions;
 
-  // current index and repetition counter
-  logic [WIDTH_POSITION-1:0] i;   // 0 .. length-1
-  logic [WIDTH_COUNTER-1:0]  j;   // 0 .. repetitions-1
-
-  wire [WIDTH_POSITION:0] i_ext = {1'b0, i};
-  wire [WIDTH_POSITION:0] length_minus_one = length - {{WIDTH_POSITION{1'b0}}, 1'b1};
-  wire last_elem  = (i_ext == length_minus_one);
-  wire last_cycle = (j == repetitions-1);
-
-  // replay active flag and infinite replay flag
   logic active;
   logic infinite;
+  logic [WIDTH_POSITION-1:0] i, last_index;
+  logic [WIDTH_COUNTER-1:0]  j; // remaining repetitions, including the current one
+  logic last_cycle;
 
-  // current replay data
+  wire last_elem = (i == last_index);
+  wire [WIDTH_POSITION-1:0] next_i = (active && !last_elem) ? i + 1'b1 : '0;
   logic [WIDTH_TOTAL-1:0] dout_replay_reg;
 
   // send: we are outputting from replay
@@ -108,82 +89,39 @@ module preprocessor
   wire pass_fire   = pass  & dout_ready;
   wire replay_fire = send  & dout_ready;
 
-  // -------------------------------------------------------------------------
-  // Replay engine (single source of truth; only advances on replay_fire)
-  // -------------------------------------------------------------------------
+  // Store and replay reads are mutually exclusive. Prefetch slot zero on the
+  // command edge and advance the synchronous read only on accepted words.
+  // The read data is ignored while idle, so the RAM needs no output reset.
+  always_ff @(posedge clk) begin
+    if (store && !reset)
+      memory[position] <= din;
+    if (replay || replay_fire)
+      dout_replay_reg <= memory[next_i];
+  end
 
+  // Both finite and infinite replay use the same address sequence. Keep
+  // the wide countdown off the RAM address, enable and output paths.
   always_ff @(posedge clk) begin
     if (reset) begin
       active          <= 1'b0;
       infinite        <= 1'b0;
-      length          <= '0;
-      repetitions     <= '0;
+      last_index      <= '0;
+      last_cycle      <= 1'b0;
       i               <= '0;
       j               <= '0;
-      dout_replay_reg <= '0;
-    end else begin
-      if (!active) begin
-        // Idle: check for new replay command
-        if (replay) begin
-          if (req_len_valid) begin
-            length      <= req_len;
-            repetitions <= counter;
-            active   <= 1'b1;
-            infinite <= (counter == '0);
-
-            i <= '0;
-            j <= '0;
-
-            // first element to output
-            dout_replay_reg <= memory[FIRST_POSITION];
-          end else begin
-            // zero or out-of-range length: consume the replay command as a no-op
-            length      <= '0;
-            repetitions <= '0;
-            active      <= 1'b0;
-            infinite    <= 1'b0;
-            i           <= '0;
-            j           <= '0;
-          end
-        end
-      end else begin
-        // Active replay: advance only when downstream accepts a word
-        if (replay_fire) begin
-          if (infinite) begin
-            // Infinite replay: cycle 0..length-1 forever
-            if (length > 1) begin
-              if (i_ext < length_minus_one) begin
-                i               <= i + 1;
-                dout_replay_reg <= memory[i + 1];
-              end else begin
-                i               <= '0;
-                dout_replay_reg <= memory[FIRST_POSITION];
-              end
-            end else begin
-              // length == 1: repeat same element
-              i               <= '0;
-              dout_replay_reg <= memory[FIRST_POSITION];
-            end
-          end else begin
-            if (!last_elem) begin
-              // advance within a cycle
-              i               <= i + 1;
-              dout_replay_reg <= memory[i + 1];
-            end else begin
-              if (!last_cycle) begin
-                // start next cycle
-                i               <= '0;
-                j               <= j + 1;
-                dout_replay_reg <= memory[FIRST_POSITION];
-              end else begin
-                // finished all repetitions
-                active <= 1'b0;
-                // i, j, dout_replay_reg can stay as they are
-              end
-            end
-          end
-        end
-        // If dout_ready == 0 (no replay_fire), we keep active, i, j, dout_replay_reg unchanged.
+    end else if (replay && req_len_valid) begin
+      active     <= 1'b1;
+      infinite   <= (counter == '0);
+      last_index <= WIDTH_POSITION'(req_len - 1'b1);
+      last_cycle <= (counter == WIDTH_COUNTER'(1));
+      i          <= '0;
+      j          <= counter;
+    end else if (replay_fire) begin
+      i <= next_i;
+      if (last_elem && !infinite) begin
+        active     <= !last_cycle;
+        last_cycle <= (j == WIDTH_COUNTER'(2));
+        j          <= j - 1'b1;
       end
     end
   end

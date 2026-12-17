@@ -1,28 +1,50 @@
 # report_divclk.tcl
 
-# Open project (optional if quartus_sta is called with the project name)
+# Run with quartus_sta -t report_divclk.tcl after fitting.
 project_open pulsepins
 
-# Build timing netlist
 create_timing_netlist
 read_sdc
-update_timing_netlist
 
-# Option A: use the full clock name if you know it exactly
-# set clk_div0 [get_clocks {u0|pll_0|altera_pll_i|cyclonev_pll|counter[0].output_counter|divclk}]
+# The streamer logic is clocked after the clock mux, not by the raw PLL output.
+set report report_divclk_worst_100.rpt
+set append_args {}
+foreach_in_collection op [get_available_operating_conditions] {
+    if {![string equal -nocase [get_operating_conditions_info $op -model] slow]} {
+        continue
+    }
+    set_operating_conditions $op
+    update_timing_netlist
 
-# Option B: use a wildcard pattern (often more robust)
-set clk_div0 [get_clocks *counter\[0\].output_counter*divclk*]
+    foreach {pattern blocks} {
+        *pll_core_clk*divclk {*st_interface*st0*rl0* *st_interface*st0*fifo_i*proc*}
+        STREAMER_FROM_INT    {*combiner_qout* *counter_q*runs_counter* *counter_q*packet_stats* *counter_q*seq_counter* *st_interface*crc32_inst*}
+    } {
+        set clk [get_clocks $pattern]
+        if {[get_collection_size $clk] != 1} {
+            error "Expected exactly one clock matching $pattern"
+        }
+        foreach check {setup recovery} {
+            set result [report_timing -$check -from_clock $clk -to_clock $clk \
+                -npaths 100 -nworst 1 -detail full_path -file $report {*}$append_args]
+            puts "[get_operating_conditions_info $op -temperature] C $pattern $check: [lindex $result 0] paths, worst slack [lindex $result 1] ns"
+            set append_args {-append}
+        }
 
-# Report the 100 worst paths within this clock domain
-report_timing \
-    -from $clk_div0 \
-    -to   $clk_div0 \
-    -npaths 100 \
-    -detail full_path \
-    -panel_name {divclk_worst_100} \
-    -file report_divclk_worst_100.rpt
+        # A busy interconnect can occupy all 100 slots. Keep the worst path
+        # into each datapath block visible even after it meets timing.
+        foreach block $blocks {
+            set result [report_timing -setup -from_clock $clk -to_clock $clk \
+                -to [get_keepers $block] -npaths 1 -detail full_path -file $report -append]
+            if {[lindex $result 0]} {
+                puts "[get_operating_conditions_info $op -temperature] C $block setup: worst slack [lindex $result 1] ns"
+            }
+        }
+    }
+}
+if {![llength $append_args]} {
+    error "No slow operating conditions found"
+}
 
-# Clean up
 delete_timing_netlist
-project_close
+project_close -dont_export_assignments

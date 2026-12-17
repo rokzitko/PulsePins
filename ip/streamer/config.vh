@@ -31,6 +31,10 @@ parameter int P_FIFO_TRIGGER = 8; // 2^p=256
 // statistics counters bit width
 parameter int WIDTH_STAT = 64;
 
+// Optional decoder area/timing tradeoffs. Both features are enabled by default.
+//`define DISABLE_PRNG             // ignore BIT_PRNG and use the ordinary operation
+//`define DISABLE_VARIABLE_SHIFTS  // treat BITSLL/BITSRL as BITLOAD
+
 // Only one of the following buffer profiles should be defined at a time.
 // These values shape how much burstiness the control-side path can absorb before the
 // decoder/output path becomes the bottleneck.

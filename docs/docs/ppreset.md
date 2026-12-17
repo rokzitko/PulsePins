@@ -16,8 +16,8 @@ ppreset [options]
 
 The command:
 
-* applies any requested clock or PLL changes during the normal startup sequence
 * always performs an FPGA S2F reset during startup, equivalent to passing `-reset_FPGA`
+* selects the requested clock source, then applies any requested PLL profiles
 * programs the streamer initial output value, defaulting to `0`
 * asserts the physical output enable (`oe`)
 * restores the streamer's software-visible control word to its persistent defaults
@@ -49,6 +49,24 @@ Shared startup options that are often relevant before a reset:
 * `-clk N`: select a raw clock mux value
 * `-reset_FPGA`: accepted for consistency; `ppreset` performs this reset even when the option is omitted
 * `-dark_mode`: disable status LEDs during startup
+
+## Runtime clock settings
+
+An S2F reset can restore fitted PLL frequencies. In a DE10-Nano test of the 150 MHz image, a plain `ppreset` returned both `core_clk` and `int_clk` from 125 to 150 MHz. With the internal source selected, `streamer_clk` followed `int_clk`. An explicit source selection also pulses S2F reset.
+
+`PP_CORE_PLL` and `PP_INT_PLL` supply default profiles for every invocation. To select the internal source and then set both clocks to 125 MHz once:
+
+```bash
+unset PP_CORE_PLL PP_INT_PLL PP_RESET_FPGA PP_INT_CLK PP_EXT_CLK PP_CLK
+ppreset -int_clk
+pptool -int_pll 125M
+pptool -core_pll 125M
+pptool
+```
+
+Check the final `core_clk=` and `int_clk=` register readbacks and the three `freq_meter:` measurements for `core_clk`, `int_clk`, and `streamer_clk`. After another reset, reapply any profiles that reverted and check again before running a workload.
+
+A [PLL profile](pllcalc.md) error occurs before reset. If the [FPGA-manager lock check](clock_domain.md#pll-programming) times out, `ppreset` exits with `RC_TIMEOUT` (64) and reports the status word. Restore the boot image and clear the overrides before retrying.
 
 ## Expected Output
 

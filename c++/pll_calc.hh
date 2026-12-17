@@ -24,12 +24,14 @@ constexpr double pfd_max_hz = 325.0e6;
 constexpr double vco_min_hz = 600.0e6;
 constexpr double vco_max_hz = 1600.0e6;
 constexpr double preferred_vco_hz = 1000.0e6;
-constexpr int counter_min = 1;
-// The current reconfiguration helper represents high/low counter fields as uint8_t values
-// and encodes each half directly, so calculated profiles are limited to the safe field range.
+// Both generated PLLs use pll_vco_div(2). N,M,C writes leave that setting
+// alone. M/N sets the frequency AFTER this divider, not the physical VCO.
+constexpr int vco_post_divider = 2;
+// Our register writer encodes two nonzero 8-bit halves without counter bypass.
+constexpr int counter_min = 2;
 constexpr int counter_max = 510;
-constexpr double output_min_hz = vco_min_hz / counter_max;
-constexpr double output_max_hz = vco_max_hz / counter_min;
+constexpr double output_min_hz = vco_min_hz / vco_post_divider / counter_max;
+constexpr double output_max_hz = vco_max_hz / vco_post_divider / counter_min;
 
 struct PllParameters {
   int n = 0;
@@ -129,8 +131,8 @@ inline PllParameters make_parameters(const int n, const int m, const int c, cons
   params.c = c;
   params.requested_hz = requested_hz;
   params.pfd_hz = reference_hz / n;
-  params.vco_hz = params.pfd_hz * m;
-  params.actual_hz = params.vco_hz / c;
+  params.vco_hz = params.pfd_hz * m * vco_post_divider;
+  params.actual_hz = params.vco_hz / vco_post_divider / c;
   params.error_hz = params.actual_hz - requested_hz;
   params.error_ppm = params.error_hz / requested_hz * 1.0e6;
   return params;
@@ -141,7 +143,7 @@ inline bool is_strict_candidate(const int n, const int m, const int c) {
   if (m < counter_min || m > counter_max) return false;
   if (c < counter_min || c > counter_max) return false;
   const double pfd = reference_hz / n;
-  const double vco = pfd * m;
+  const double vco = pfd * m * vco_post_divider;
   return pfd >= pfd_min_hz && pfd <= pfd_max_hz &&
     vco >= vco_min_hz && vco <= vco_max_hz;
 }
@@ -154,6 +156,8 @@ inline bool is_better(const PllParameters &candidate, const PllParameters &best)
   if (candidate_error > best_error + eps_hz) return false;
 
   if (candidate.n != best.n) return candidate.n < best.n;
+  // Prefer equal high/low counts when the output error and PFD are identical.
+  if (candidate.c % 2 != best.c % 2) return candidate.c % 2 == 0;
 
   const double candidate_vco_delta = std::fabs(candidate.vco_hz - preferred_vco_hz);
   const double best_vco_delta = std::fabs(best.vco_hz - preferred_vco_hz);
@@ -165,7 +169,7 @@ inline bool is_better(const PllParameters &candidate, const PllParameters &best)
 }
 
 inline std::optional<PllParameters> calculate(const double requested_hz) {
-  if (requested_hz < output_min_hz || requested_hz > output_max_hz) {
+  if (!std::isfinite(requested_hz) || requested_hz < output_min_hz || requested_hz > output_max_hz) {
     return std::nullopt;
   }
 
@@ -175,7 +179,7 @@ inline std::optional<PllParameters> calculate(const double requested_hz) {
     if (pfd < pfd_min_hz || pfd > pfd_max_hz) continue;
 
     for (int m = counter_min; m <= counter_max; ++m) {
-      const double vco = pfd * m;
+      const double vco = pfd * m * vco_post_divider;
       if (vco < vco_min_hz) continue;
       if (vco > vco_max_hz) break;
 
@@ -208,6 +212,12 @@ inline PllProfileResolution resolve_profile(const std::string &requested_profile
   int m = 0;
   int c = 0;
   if (parse_raw_config(preset_resolved_profile, &n, &m, &c)) {
+    if (!is_strict_candidate(n, m, c)) {
+      throw std::runtime_error(
+        "Invalid PLL profile '" + requested_profile + "' (N,M,C=" + preset_resolved_profile +
+        "): need counts 2..510, PFD 5..325 MHz and VCO 600..1600 MHz "
+        "with the image's /2 post-divider (50 MHz * M/N must be 300..800 MHz)");
+    }
     return {preset_resolved_profile, std::nullopt};
   }
 

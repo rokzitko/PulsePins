@@ -35,7 +35,8 @@ module seq_counter
 );
 
 localparam [length-1:0] max_nr = {length{1'b1}}; // last histogram index
-localparam width = $clog2(length+1);             // number of bits needed for the fill counter
+localparam width = (length > 1) ? $clog2(length) : 1;
+localparam [width-1:0] last = width'(length-1);
 
 logic [width_ctr-1:0] ctr [0:max_nr];   // internal counters
 logic [width_ctr-1:0] ctr_r [0:max_nr]; // registered counters for readout
@@ -55,64 +56,38 @@ always_ff @(posedge d_clk) begin
   end
 end
 
-// Pipeline histogram write requests by one cycle.
-logic [length-1:0]  w_q;
-logic               wr_q;
-
-always_ff @(posedge d_clk) begin
-  if (reset) begin
-    w_q  <= '0;
-    wr_q <= 1'b0;
-  end else begin
-    w_q  <= w;
-    wr_q <= wr;
-  end
-end
+// Decode in the existing write-request stage. Each bin increments locally
+// so the counter feedback path does not include a histogram read mux.
+logic [max_nr:0] inc_q;
 
 integer i;
 always_ff @(posedge d_clk) begin
-  if (reset) begin
-    for (i = 0; i <= max_nr; i++)
+  for (i = 0; i <= max_nr; i++) begin
+    if (reset) begin
+      inc_q[i] <= 1'b0;
       ctr[i] <= '0;
-  end else begin
-    if (wr_q)
-      ctr[w_q] <= ctr[w_q]+1;
+    end else begin
+      inc_q[i] <= wr && (w == i[length-1:0]);
+      if (inc_q[i])
+        ctr[i] <= ctr[i]+1'b1;
+    end
   end
 end
 
+// Both modes shift in the newest bit at the LSB. Once full, rolling
+// windows write on every sample; non-overlapping windows start a new fill.
 always_ff @(posedge d_clk) begin
-  if (reset) begin
-    l <= 0;
-    w <= 0;
-    wr <= 0;
-  end else if (!valid_reg) begin
-    l <= 0;
-    w <= 0;
-    wr <= 0;
-  end else if (valid_reg) begin
-    if (rolling == 1) begin
-      // The window moves from MSB to LSB, so neighboring histogram samples overlap.
-      w <= {w[length-2:0], d_reg};
-      if (l < length) begin
-        l <= l+1;
-        if (l == length-1)
-          wr <= 1;
-        else
-          wr <= 0;
-      end else begin
-        wr <= 1;
-      end
-    end else begin // rolling == 0
-      // Build a non-overlapping chunk by filling the window from MSB to LSB.
-      w[length-l-1] <= d_reg; // fill from MSB to LSB
-      if (l == length-1) begin
-        wr <= 1;
-        l <= 0;
-      end else begin
-        wr <= 0;
-        l <= l+1;
-      end
-    end
+  if (reset || !valid_reg) begin
+    l <= '0;
+    w <= '0;
+    wr <= 1'b0;
+  end else begin
+    w <= length'({w, d_reg});
+    wr <= (l == last);
+    if (l != last)
+      l <= l+1'b1;
+    else if (rolling == 0)
+      l <= '0;
   end
 end
 

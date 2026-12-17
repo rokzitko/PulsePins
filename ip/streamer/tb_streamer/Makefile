@@ -47,6 +47,9 @@ test13:
 .PHONY: test14
 test14:
 	./run14
+	./run14 --define DISABLE_PRNG
+	./run14 --define DISABLE_VARIABLE_SHIFTS
+	./run14 --define DISABLE_PRNG --define DISABLE_VARIABLE_SHIFTS
 
 .PHONY: test15
 test15:

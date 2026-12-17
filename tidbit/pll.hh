@@ -11,8 +11,18 @@
 
 enum class pll_mode { waitrequest, polling };
 
-inline constexpr int pll_counter_min = 1;
+inline constexpr int pll_counter_min = 2;
 inline constexpr int pll_counter_max = 510;
+
+// AN 661: for 50% duty with odd division, use the larger high count
+// and enable the half-cycle adjustment. Division by one needs bypass.
+inline constexpr uint32_t pll_counter_word(int val) {
+  if (val < pll_counter_min || val > pll_counter_max)
+    throw std::out_of_range("PLL divider must be in range [2, 510]");
+  const uint32_t low = val / 2;
+  const uint32_t high = val - low;
+  return low | (high << 8) | (uint32_t(val & 1) << 17);
+}
 
 // Documentation:
 // - AN661
@@ -33,7 +43,7 @@ class pll {
      mode(dev, base,   0b000000*4, name + "/mode"), // rw: 0 = waitrequest, 1 = polling mode
      status(dev, base, 0b000001*4, name + "/status"), // read-only, 0 = busy, 1 = ready
      start(dev, base,  0b000010*4, name + "/start"), // write-only, write 0 or 1 to start reconfiguration
-     N(dev, base,      0b000011*4, name + "/N"), // bypass-enable & odd/even division bits are read-only
+     N(dev, base,      0b000011*4, name + "/N"),
      M(dev, base,      0b000100*4, name + "/M"),
      C(dev, base,      0b000101*4, name + "/C"),
      C0(dev, base,     0b001010*4, name + "/C0"), // counters
@@ -83,41 +93,24 @@ class pll {
    }
    // ex=true: execute the reconfiguration; ex=false: part of a longer sequences of
    void set_N(const int val, const bool ex) { // val = Total_div
+     const auto x = pll_counter_word(val);
      if (ex) setmode(pll_mode::waitrequest);
-     if (val < pll_counter_min || val > pll_counter_max)
-       throw std::out_of_range("PLL N divider must be in range [1, 510]");
-     const uint8_t half = val/2;
-     const uint8_t rest = val-half;
-     const uint32_t x = half*256 + rest;
      if (verbose) F << "Setting N=" << std::dec << val << " = 0x" << std::hex << x << std::endl;
      N.write(x);
      if (ex) start.write(1); // start dynamic reconfiguration
    }
    void set_M(const int val, const bool ex) { // val = Total_div
+     const auto x = pll_counter_word(val);
      if (ex) setmode(pll_mode::waitrequest);
-     if (val < pll_counter_min || val > pll_counter_max)
-       throw std::out_of_range("PLL M divider must be in range [1, 510]");
-     const uint8_t half = val/2;
-     const uint8_t rest = val-half;
-     const uint32_t x = half*256 + rest;
      if (verbose) F << "Setting M=" << std::dec << val << " = 0x" << std::hex << x << std::endl;
      M.write(x);
      if (ex) start.write(1); // start dynamic reconfiguration
    }
    void set_C(const int val, const bool ex, int ndx = 0) { // val = Total_div
-     if (ex) setmode(pll_mode::waitrequest);
-     if (val < pll_counter_min || val > pll_counter_max)
-       throw std::out_of_range("PLL C divider must be in range [1, 510]");
      if (ndx < 0 || ndx > 17)
        throw std::out_of_range("PLL C counter index must be in range [0, 17]");
-     const uint8_t half = val/2;
-     const uint8_t rest = val-half;
-     uint32_t x = half*256 + rest;
-     bool bypass_enable = false;
-     if (bypass_enable) x += 1<<16;
-     bool odd_division = false;
-     if (odd_division) x += 1<<17;
-     x += (ndx << 18);
+     const auto x = pll_counter_word(val) | (uint32_t(ndx) << 18);
+     if (ex) setmode(pll_mode::waitrequest);
      if (verbose) F << "Setting C=" << std::dec << val << " = 0x" << std::hex << x << std::endl;
      C.write(x);
      if (ex) start.write(1); // start dynamic reconfiguration
@@ -183,6 +176,8 @@ class pll {
      const int n = convert(N.read());
      const int m = convert(M.read());
      const int c = convert(ch == 0 ? C0.read() : C1.read());
+     if (!n || !m || !c)
+       throw std::runtime_error("Invalid PLL counter readback: zero count");
      return input_clk * m/(n*c);
    }
 };

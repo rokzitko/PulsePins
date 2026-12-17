@@ -15,9 +15,13 @@ localparam logic [WIDTH_CONTROL-1:0] CONTROL_PRNG = WIDTH_CONTROL'(1) << BIT_PRN
 localparam logic [WIDTH_CONTROL-1:0] CONTROL_BITOR = WIDTH_CONTROL'(BITOR) << BIT_MODE_LO;
 localparam logic [WIDTH_CONTROL-1:0] CONTROL_FINAL_NOMOD =
   (WIDTH_CONTROL'(1) << BIT_TERMINATE) | (WIDTH_CONTROL'(BITOR) << BIT_MODE_LO);
-localparam logic [WIDTH_DATA-1:0] EXPECTED_FIRST_RANDOM = WIDTH_DATA'(32'hffffffff);
+`ifdef DISABLE_PRNG
+localparam logic [WIDTH_DATA-1:0] EXPECTED_FIRST_VALUE = '0; // ordinary load of the payload
+`else
+localparam logic [WIDTH_DATA-1:0] EXPECTED_FIRST_VALUE = WIDTH_DATA'(32'hffffffff);
+`endif
 localparam logic [WIDTH_DATA-1:0] BITOR_MASK = WIDTH_DATA'(32'h00000001);
-localparam logic [WIDTH_DATA-1:0] EXPECTED_AFTER_BITOR = EXPECTED_FIRST_RANDOM | BITOR_MASK;
+localparam logic [WIDTH_DATA-1:0] EXPECTED_AFTER_BITOR = EXPECTED_FIRST_VALUE | BITOR_MASK;
 
 logic clk;
 logic reset;
@@ -101,8 +105,8 @@ always @(posedge clk) begin
     unique case (out_count)
       0: begin
         assert(out_control[BIT_PRNG] == 1) else $fatal(1, "First output is not marked PRNG");
-        assert(out_data == EXPECTED_FIRST_RANDOM)
-          else $fatal(1, "PRNG output mismatch: got %h expected %h", out_data, EXPECTED_FIRST_RANDOM);
+        assert(out_data == EXPECTED_FIRST_VALUE)
+          else $fatal(1, "PRNG output mismatch: got %h expected %h", out_data, EXPECTED_FIRST_VALUE);
       end
       1: begin
         assert(out_control == CONTROL_BITOR) else $fatal(1, "Second output control mismatch");

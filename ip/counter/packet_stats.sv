@@ -44,7 +44,8 @@ logic [width_ctr-1:0] ctr_total,        // total sampled clock ticks
 logic [width_ctr-1:0] ctr_total_r, ctr_valid_r, ctr_idle_r,
                       ctr_pkt_begin_r, ctr_pkt_end_r,
                       ctr_pkt_len_sum_r, ctr_pkt_len_sum2_r;
-logic [width_ctr-1:0] pkt_len;          // current packet length while `valid` stays high
+logic [width_ctr-2:0] pkt_len;          // only 2*pkt_len modulo 2^width_ctr is needed
+logic [width_ctr-1:0] sum2_including_current;
 logic valid_prev;
 
 always_ff @(posedge d_clk) begin
@@ -57,26 +58,28 @@ always_ff @(posedge d_clk) begin
     ctr_pkt_len_sum <= 0;
     ctr_pkt_len_sum2 <= 0;
     pkt_len <= 0;
+    sum2_including_current <= 0;
     valid_prev <= 0; // not 'valid' here, avoid X propagation
   end else begin
     if (ctr_total != {width_ctr{1'b1}}) // saturate counter (overflow will also be asserted)
       ctr_total <= ctr_total+1;
-    if (valid)
+    if (valid) begin
       ctr_valid <= ctr_valid+1;
-    if (!valid)
+      // Extending a packet from n to n+1 adds 2*n+1 to its square.
+      sum2_including_current <= sum2_including_current + {pkt_len, 1'b1};
+      pkt_len <= pkt_len+1'b1;
+    end else begin
       ctr_idle <= ctr_idle+1;
+      pkt_len <= 0;
+    end
     if (valid && !valid_prev) begin
       // Start of a new packet.
       ctr_pkt_begin <= ctr_pkt_begin+1;
-      pkt_len <= 1;
     end else if (!valid && valid_prev) begin
-      // End of packet: commit the accumulated packet length statistics.
+      // Only completed packets contribute to the two snapshot fields.
       ctr_pkt_end <= ctr_pkt_end+1;
-      ctr_pkt_len_sum <= ctr_pkt_len_sum + pkt_len;
-      ctr_pkt_len_sum2 <= ctr_pkt_len_sum2 + pkt_len*pkt_len;
-      pkt_len <= 0;
-    end else if (valid && valid_prev) begin
-      pkt_len <= pkt_len+1;
+      ctr_pkt_len_sum <= ctr_valid;
+      ctr_pkt_len_sum2 <= sum2_including_current;
     end
     valid_prev <= valid;
   end

@@ -136,13 +136,15 @@ In practice this block is useful for questions like “how long do high pulses u
 * valid ticks
 * idle ticks
 * packet begin/end counts
-* accumulated packet length statistics
+* sum of packet lengths and sum of squared packet lengths
 
 The packet-statistics block is useful for streams that carry an explicit valid/idle notion through `d_valid`. A packet is defined purely by that validity signal: an assertion starts a packet and a deassertion ends it.
 
-`seq_counter` builds a histogram of short bit patterns. In the integrated design it is configured for 4-bit sequences, which is why the C++ wrapper prints 16 bins.
+Both length sums include only completed packets. A snapshot during a packet counts the valid ticks already seen but excludes that packet from both sums. Internally, each additional valid tick extends a packet of length `n` by one and adds `2n + 1` to its squared length, avoiding a multiplier at packet end.
 
-The implementation supports both overlapping and non-overlapping windows, although the integrated instance in [`counter_if.sv`]({{ source_file("ip/counter/counter_if.sv") }}) uses non-overlapping windows.
+`seq_counter` builds a histogram of short bit patterns. The instance in [`counter_if.sv`]({{ source_file("ip/counter/counter_if.sv") }}) groups consecutive valid samples into non-overlapping 4-bit windows, oldest bit first. For example, `1, 0, 1, 1` increments bin 11 of the 16 bins. A gap in `valid` discards any partial window. In rolling mode, the standalone block counts a new window on every valid sample after the first window fills.
+
+The block registers a one-hot enable for each complete window so each bin can increment locally. A window whose last bit enters `seq_counter` at edge `N` updates its bin at `N+3` in `d_clk`. A `latch` at that same edge captures the count before the increment; the first snapshot that includes it is at `N+4`.
 
 `autocorrelation` exposes compact lag-based correlation counts. In the integrated design, [`counter_if.sv`]({{ source_file("ip/counter/counter_if.sv") }}) sets `c_len = 3`, so address 0 reports the total number of valid samples and addresses 1 through 3 report lag-1 through lag-3 match counts. The standalone RTL modules are parameterized for other depths, but the current PulsePins integration exposes this short depth. If `c_len` changes, update the matching constants in [`c++/counter.hh`]({{ source_file("c++/counter.hh") }}) and the maintenance note in [`ip/counter/README.md`]({{ source_file("ip/counter/README.md") }}). `crosscorrelation` follows the same address pattern only in builds that enable the `COUNTER_CC` integration path.
 

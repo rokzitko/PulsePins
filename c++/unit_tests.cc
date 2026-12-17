@@ -1465,8 +1465,8 @@ TEST_CASE("pll calculator finds strict exact 66 MHz solution") {
 
   REQUIRE(params.has_value());
   CHECK(params->n == 5);
-  CHECK(params->m == 99);
-  CHECK(params->c == 15);
+  CHECK(params->m == 66);
+  CHECK(params->c == 10);
   CHECK(params->actual_hz == doctest::Approx(66.0e6));
   CHECK(params->pfd_hz >= pllcalc::pfd_min_hz);
   CHECK(params->pfd_hz <= pllcalc::pfd_max_hz);
@@ -1482,19 +1482,92 @@ TEST_CASE("pll calculator respects encoded divider field limit") {
   CHECK(pllcalc::counter_max == 510);
   CHECK(pllcalc::is_strict_candidate(5, 60, pllcalc::counter_max));
   CHECK(!pllcalc::is_strict_candidate(5, 60, pllcalc::counter_max + 1));
-  CHECK(pllcalc::calculate(pllcalc::vco_min_hz / (pllcalc::counter_max + 1)).has_value() == false);
+  CHECK(!pllcalc::calculate(300e6 / (pllcalc::counter_max + 1)).has_value());
+  CHECK(pllcalc::calculate(300e6 / pllcalc::counter_max).has_value());
+}
+
+TEST_CASE("PLL profiles account for the fitted divide-by-two VCO post-divider") {
+  // The fitter uses 2,12,2 for 150 MHz: the physical VCO is at its 600 MHz minimum.
+  const auto native = pllcalc::make_parameters(2, 12, 2, 150e6);
+  CHECK(native.vco_hz == doctest::Approx(600e6));
+  CHECK(native.actual_hz == doctest::Approx(150e6));
+  CHECK_NOTHROW(resolve_pll_profile_config("2,12,2"));
+  CHECK_NOTHROW(resolve_pll_profile_config("2,32,8"));
+  CHECK_THROWS_AS(resolve_pll_profile_config("2,11,2"), std::runtime_error);
+  CHECK_THROWS_AS(resolve_pll_profile_config("2,40,8"), std::runtime_error);
+  CHECK_THROWS_AS(resolve_pll_profile_config("2,48,8"), std::runtime_error);
+  CHECK_THROWS_AS(resolve_pll_profile_config("11,110,4"), std::runtime_error);
+  CHECK_THROWS_AS(resolve_pll_profile_config("1,10,4"), std::runtime_error);
+  CHECK_THROWS_AS(resolve_pll_profile_config("2,20,511"), std::runtime_error);
+  CHECK(resolve_pll_profile_config("").config.empty());
+
+  for (const auto mhz : {125, 150}) {
+    const auto request = std::to_string(mhz) + "M";
+    const auto profile = resolve_pll_profile_config(request);
+    REQUIRE(profile.calculated.has_value());
+    CHECK(profile.calculated->actual_hz == doctest::Approx(mhz * 1e6));
+    CHECK(profile.calculated->vco_hz == doctest::Approx(mhz * 8e6));
+    CHECK(profile.calculated->c == 4);
+    CHECK(resolve_pll_profile_config(profile.config).config == profile.config);
+  }
+}
+
+TEST_CASE("PLL register encoding matches 50 percent duty for even and odd counters") {
+  CHECK(pll_counter_word(2) == 0x0101U);
+  CHECK(pll_counter_word(3) == 0x20201U);
+  CHECK(pll_counter_word(15) == 0x20807U);
+  CHECK(pll_counter_word(20) == 0x0a0aU);
+  CHECK(pll_counter_word(510) == 0xffffU);
+  CHECK_THROWS_AS(pll_counter_word(1), std::out_of_range);
+  CHECK_THROWS_AS(pll_counter_word(511), std::out_of_range);
+}
+
+TEST_CASE("PLL startup preflight checks environment profiles and tuning before programming") {
+  ScopedEnvVar core("PP_CORE_PLL", "2,20,4");
+  ScopedEnvVar internal("PP_INT_PLL", "2,48,8");
+  const auto input = make_input({"-int_clk"});
+  CHECK(resolve_pll_settings(resolve_core_pll_options(input)).config == "2,20,4");
+  CHECK_THROWS_AS(resolve_pll_settings(resolve_int_pll_options(input)), std::runtime_error);
+  CHECK_THROWS_AS(resolve_pll_settings(resolve_core_pll_options(
+    make_input({"-core_pll_charge_pump", "8"}))), std::out_of_range);
+  CHECK_THROWS_AS(resolve_pll_settings(resolve_int_pll_options(
+    make_input({"-int_pll", "125M", "-int_pll_bandwidth", "16"}))), std::out_of_range);
+}
+
+TEST_CASE("PLL presets retain their frequencies or reject incompatible ratios") {
+  for (const auto mhz : {5, 10, 20, 25, 30, 40, 50, 60, 75, 80, 100}) {
+    const auto profile = resolve_pll_profile_config(std::to_string(mhz) + "M");
+    int n = 0, m = 0, c = 0;
+    REQUIRE(pllcalc::parse_raw_config(profile.config, &n, &m, &c));
+    CHECK(50 * m == mhz * n * c);
+  }
+  CHECK_NOTHROW(resolve_pll_profile_config("lj"));
+  CHECK_NOTHROW(resolve_pll_profile_config("il"));
+  for (const auto *name : {"ilj", "ih", "i2h", "i2l"})
+    CHECK_THROWS_AS(resolve_pll_profile_config(name), std::runtime_error);
+}
+
+TEST_CASE("PLL lock check uses HPS status and times out on loss of lock") {
+  int reads = 0;
+  wait_for_pll_lock([&] { return ++reads == 1 ? 0x11U : 0x09U; }, false);
+  CHECK(reads == 2);
+  CHECK_FALSE(pll_ready(0x09, true)); // core ready, internal PLL still unlocked
+  CHECK_FALSE(pll_ready(0x1b, true)); // reset hold
+  CHECK_FALSE(pll_ready(0x4b, false)); // synchronized core reset has not released
+  CHECK(pll_ready(0x0b, true));
+  CHECK_THROWS_AS(wait_for_pll_lock([] { return 0U; }, false), StallTimeout);
 }
 
 TEST_CASE("pll profile resolution calculates unknown frequency strings") {
   auto resolved = pllcalc::resolve_profile("66M", applyReplacement("66M", pll_rules));
 
-  CHECK(resolved.config == "5,99,15");
+  CHECK(resolved.config == "5,66,10");
   REQUIRE(resolved.calculated.has_value());
   CHECK(resolved.calculated->actual_hz == doctest::Approx(66.0e6));
 }
 
 TEST_CASE("pll profile resolution rejects unreachable low frequencies") {
-  CHECK_THROWS_AS(pllcalc::resolve_profile("1M", applyReplacement("1M", pll_rules)), std::runtime_error);
+  CHECK(resolve_pll_profile_config("1M").calculated->actual_hz == doctest::Approx(1.0e6));
   CHECK_THROWS_AS(pllcalc::resolve_profile("100k", applyReplacement("100k", pll_rules)), std::runtime_error);
   CHECK_THROWS_AS(pllcalc::resolve_profile("10k", applyReplacement("10k", pll_rules)), std::runtime_error);
 }

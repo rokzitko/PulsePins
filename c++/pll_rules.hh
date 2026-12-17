@@ -26,23 +26,25 @@ inline std::string applyReplacement(std::string_view s,
 }
 
 // N,M,C triplets, freq = ref * M / (N * C), where ref = 50 MHz on DE10-Nano.
-// Presets must satisfy the same strict PFD/VCO limits enforced for raw triplets.
+// With the fitted /2 VCO post-divider, 50 MHz * M/N must be 300..800 MHz.
 inline constexpr std::array<pll_rule_t, 17> pll_rules {{
-  {"100M", "5,20,2"},
+  {"100M", "5,40,4"},
   {"80M",  "3,24,5"},
   {"75M",  "5,30,4"},
   {"60M",  "5,30,5"},
   {"50M",  "5,30,6"},
-  {"40M",  "5,20,5"},
-  {"25M",  "10,30,6"},
-  {"30M",  "10,30,5"},
-  {"20M",  "10,20,5"},
-  {"10M",  "10,20,10"},
-  {"5M",   "20,20,10"},
-  {"lj",   "1,20,10"},   // 100MHz, low jitter
+  {"40M",  "5,40,10"},
+  {"25M",  "10,60,12"},
+  {"30M",  "10,60,10"},
+  {"20M",  "10,80,20"},
+  {"10M",  "10,80,40"},
+  {"5M",   "10,80,80"},
+  {"lj",   "2,24,6"},    // 100MHz, low jitter
+  {"il",   "5,79,17"},   // 46.4706 MHz
+  // Keep the original ratios for diagnostics. They require a /1 post-divider;
+  // resolve_profile rejects them rather than silently approximating the clocks.
   {"ilj",  "1,17,13"},   // 65.3846 MHz, incommensurate low jitter
   {"ih",   "3,71,13"},   // 91.0256 MHz
-  {"il",   "5,79,17"},   // 46.4706 MHz
   {"i2h",  "7,223,17"},  // 93.6975 MHz
   {"i2l",  "9,271,23"}   // 65.4589 MHz
 }};

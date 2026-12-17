@@ -99,6 +99,7 @@ endtask
 
 integer samples;
 bit initial_value_checked = 0;
+bit stale_ack_checked = 0, concurrent_write_checked = 0;
 integer fh;
 
 initial begin
@@ -116,10 +117,20 @@ initial begin
   wait(!reset);
   src_bfm.init();
 
+  // Supersede the first write on the edge that captures its acknowledgement.
+  avmm_write(INIT_VAL, 32'h00000010);
+  wait(dut.initial_reload_ack_cdc_inst.dst_req_event);
+  avmm_write(INIT_VAL, 32'h00000020);
+  assert(dut.initial_reload_ack_valid_clk && !dut.initial_reload && !asi_ready)
+    else $fatal(1, "stale acknowledgement accepted");
+  stale_ack_checked = 1;
+
+  // This time write on the reload edge itself. The new request must win
+  // over clearing pending, even with input data waiting for the first slot.
+  wait(dut.initial_reload);
   avmm_write(INIT_VAL, 32'h000000f0);
-  repeat (80) @(posedge clk);
-  assert(qout == 32'h000000f0) else $fatal(1, "committed idle qout did not update");
-  initial_value_checked = 1;
+  assert(!asi_ready) else $fatal(1, "reload lost the coincident INIT_VAL write");
+  concurrent_write_checked = 1;
 
   //                                  control   counter   data
   // BITSET 0x0f for four samples. If the decoder base was not reloaded, qout would be 0x0f.
@@ -127,6 +138,8 @@ initial begin
   src_bfm.set_transaction_sop(1);
   src_bfm.set_transaction_eop(1);
   src_bfm.push_transaction();
+  assert(qout == 32'h000000f0) else $fatal(1, "accepted data before the latest idle commit");
+  initial_value_checked = 1;
 
   src_bfm.set_transaction_data(96'h04000000_01000000_ff000000);
   src_bfm.set_transaction_sop(1);
@@ -150,6 +163,8 @@ initial begin
   repeat (4) @(negedge streamer_clk);
   assert(samples == 4) else $fatal(1, "expected exactly four output samples, got %0d", samples);
   assert(buffer_error == 0) else $fatal(1, "unexpected buffer_error");
+  tb_require_scenario("stale_ack_rejected", stale_ack_checked);
+  tb_require_scenario("write_during_reload", concurrent_write_checked);
   tb_require_scenario("initial_value_committed", initial_value_checked);
   tb_require_scenario("relative_operation_samples_checked", samples, 4);
   tb_require_scenario("clean_completion", done && !buffer_error);

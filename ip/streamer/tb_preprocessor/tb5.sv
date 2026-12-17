@@ -46,14 +46,35 @@ module tb_pre_reference;
       for (int n = 0; n < length; n++) append(memory_ref[n]);
     send((1 << BIT_NOPASS) | (1 << BIT_REPLAY), repetitions, length); replays++;
   endtask
+  int consecutive_words = 0;
+  task automatic check_replay_timing(input int length, repetitions);
+    logic [95:0] marker;
+    replay_words(length, repetitions);
+    // Keep a pass word waiting from the cycle immediately after the command.
+    // The scoreboard checks the data, including each wrap back to slot zero.
+    marker = {32'b0, 32'd1, length};
+    append(marker);
+    din = marker; din_valid = 1;
+    repeat (length * repetitions) begin
+      @(posedge clk);
+      assert(dout_valid && !din_ready) else $fatal(1, "replay bubble or early input acceptance");
+      consecutive_words++;
+    end
+    @(posedge clk);
+    assert(din_ready && dout_valid) else $fatal(1, "bubble after replay");
+    @(negedge clk); din_valid = 0;
+  endtask
   logic [95:0] word;
   int before_reset, length;
   integer fh;
   initial begin
     repeat (4) @(negedge clk); reset = 0; consume = 1;
     for (int n = 0; n < 8; n++) store_word(n);
-    replay_words(1, 1);
-    replay_words(8, 1);
+    randomized = 0;
+    check_replay_timing(1, 1);
+    check_replay_timing(1, 257);
+    check_replay_timing(8, 2);
+    randomized = 1;
     for (int n = 0; n < 240; n++) begin
       case (n % 4)
         0: store_word($urandom_range(0, 7));
@@ -92,6 +113,7 @@ module tb_pre_reference;
     tb_require_scenario("all_storage_positions", $countones(cov_positions), MEMORY_POSITIONS);
     tb_require_scenario("length_one_replay", cov_one_length);
     tb_require_scenario("maximum_length_replay", cov_max_length);
+    tb_require_scenario("consecutive_replay_words", consecutive_words, 274);
     tb_require_scenario("replay_stalls", cov_replay_stalls);
     tb_require_scenario("finite_replay_words", cov_finite_words);
     tb_require_scenario("infinite_replay_words", cov_infinite_words, 5);

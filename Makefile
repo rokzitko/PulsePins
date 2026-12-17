@@ -62,7 +62,7 @@ timing-sdc-check:
 ${SOPC}: ${QSYSIN} ${IPSOURCE} $(wildcard *_hw.tcl)
 	bash -o pipefail -c '${QSYS} --synthesis=VERILOG ${QSYSIN} 2>&1 | tee build-log-qsys'
 
-${SOF}: ${SOPC} ${SOURCE} ${PREFIX}.qsf ${PREFIX}.sdc scripts/check_quartus_timing.py
+${SOF}: ${SOPC} ${SOURCE} ${PREFIX}.qsf ${PREFIX}.tcl ${PREFIX}.sdc scripts/check_quartus_timing.py
 	bash -o pipefail -c '${QSH} --flow compile ${QPF} 2>&1 | tee build-log-compile'
 ifeq ($(CHECK_QUARTUS_TIMING),1)
 	python3 scripts/check_quartus_timing.py --root .
@@ -73,6 +73,10 @@ ${HPS}: ${SOPC}
 	${SOPC_CREATE_HEADER_FILES} ${SOPC} --single ${HPS} --module hps_0
 
 ${RBF}: ${SOF}
+ifeq ($(CHECK_QUARTUS_TIMING),1)
+	# A failed timing check leaves a fresh SOF, so a retry can skip its recipe.
+	python3 scripts/check_quartus_timing.py --root .
+endif
 	${QCPF} -c ${PREFIX}.cof
 	sha256sum ${RBF} >sha256.${RBF}
 

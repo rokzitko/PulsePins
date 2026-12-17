@@ -36,9 +36,10 @@ module prng_xoroshiro128plus (
     input  wire        en,          // advance when 1
     input  wire        reseed,      // load new seed when 1
     input  wire [127:0] seed,       // must be non-zero
-    output wire [63:0] rnd
+    output logic [63:0] rnd
 );
-    // Internal state: two 64-bit registers
+    localparam logic [63:0] RESET_S0 = 64'h0123456789ABCDEF;
+    localparam logic [63:0] RESET_S1 = 64'hFEDCBA9876543210;
     logic [63:0] s0, s1;
 
     // rotate-left function
@@ -49,24 +50,27 @@ module prng_xoroshiro128plus (
         rotl64 = (x << k) | (x >> (64 - k));
     endfunction
 
-    assign rnd = s0 + s1;
+    function automatic logic [127:0] step(input logic [63:0] a, b);
+        logic [63:0] mixed;
+        mixed = a ^ b;
+        step = {rotl64(a, 55) ^ mixed ^ (mixed << 14), rotl64(mixed, 36)};
+    endfunction
 
+    wire [63:0] seed0 = (seed[63:0] == 64'h0) ? 64'h1 : seed[63:0];
+    wire [63:0] seed1 = (seed[127:64] == 64'h0) ? 64'h2 : seed[127:64];
+
+    // rnd is the sample ready for consumption. Keep the state one step ahead
+    // so the adder and state transition run in parallel, even on consecutive reads.
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            s0 <= 64'h0123456789ABCDEF;
-            s1 <= 64'hFEDCBA9876543210;
+            rnd <= RESET_S0 + RESET_S1;
+            {s0, s1} <= step(RESET_S0, RESET_S1);
         end else if (reseed) begin
-            // split 128-bit seed into two 64-bit words
-            s0 <= (seed[63:0]  == 64'h0) ? 64'h1 : seed[63:0];
-            s1 <= (seed[127:64] == 64'h0) ? 64'h2 : seed[127:64];
+            rnd <= seed0 + seed1;
+            {s0, s1} <= step(seed0, seed1);
         end else if (en) begin
-            logic [63:0] t0, t1;
-            t0 = s0;
-            t1 = s1;
-
-            t1 ^= t0;
-            s0 <= rotl64(t0, 55) ^ t1 ^ (t1 << 14);
-            s1 <= rotl64(t1, 36);
+            rnd <= s0 + s1;
+            {s0, s1} <= step(s0, s1);
         end
     end
 

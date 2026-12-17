@@ -32,6 +32,10 @@ struct HostRuntime {
     verbosity(set_verbosity(input))
   {
     about(progname);
+    // Validate both requests before opening the bridges or resetting the FPGA.
+    // An invalid int_clk request must not leave the core PLL half-applied.
+    (void)resolve_pll_settings(resolve_core_pll_options(input));
+    (void)resolve_pll_settings(resolve_int_pll_options(input));
     realtime_scheduler.emplace(enable_realtime_process_mode(verbosity));
     fpga.emplace(verbosity, version);
     apply_fpga_startup_policy(*fpga, input, command_forces_startup_reset(progname));

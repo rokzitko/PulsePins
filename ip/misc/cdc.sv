@@ -43,7 +43,8 @@ endmodule
 
 module cdc_bus_update #(
   parameter int WIDTH = 1,
-  parameter logic [WIDTH-1:0] RESET_VALUE = '0
+  parameter logic [WIDTH-1:0] RESET_VALUE = '0,
+  parameter bit SAMPLE_AHEAD = 1'b0
 )(
   input  wire             src_clk,
   input  wire             src_reset,
@@ -65,7 +66,7 @@ module cdc_bus_update #(
 
   // Source holds src_send_data stable from request toggle until the destination has sampled it
   // and returned the acknowledgement toggle. Additional source updates collapse to latest value.
-  // dst_valid is a one-dst_clk-cycle pulse each time dst_data is committed.
+  // dst_valid is a one-dst_clk-cycle pulse each time data is committed.
   logic [WIDTH-1:0] src_send_data;
   logic [WIDTH-1:0] src_pending_data;
   logic             src_pending_valid;
@@ -127,18 +128,37 @@ module cdc_bus_update #(
   *) logic [1:0] dst_req_sync_chain;
 
   logic dst_req_sync_d;
+  logic [WIDTH-1:0] dst_committed_data;
   logic [WIDTH-1:0] dst_pending_data;
   logic             dst_pending_valid;
 
   wire dst_req_sync = dst_req_sync_chain[1];
   wire dst_req_event = dst_req_sync ^ dst_req_sync_d;
 
+  // An always-ready receiver can register a calculation on the held payload
+  // alongside dst_valid. Only use that result when dst_valid is asserted.
+  // The payload must reach the sampling register within one dst_clk period.
+  generate
+    if (SAMPLE_AHEAD) begin : gen_sample_ahead
+      (* preserve *) logic [WIDTH-1:0] sample;
+      always_ff @(posedge dst_clk)
+        sample <= src_send_data;
+      assign dst_data = sample;
+      // synthesis translate_off
+      always_ff @(posedge dst_clk) if (!dst_reset)
+        assert(dst_accept) else $fatal(1, "SAMPLE_AHEAD requires an always-ready destination");
+      // synthesis translate_on
+    end else begin : gen_committed
+      assign dst_data = dst_committed_data;
+    end
+  endgenerate
+
   always_ff @(posedge dst_clk) begin
     if (dst_reset) begin
       dst_req_sync_chain <= 2'b00;
       dst_req_sync_d     <= 1'b0;
       dst_ack_tgl        <= 1'b0;
-      dst_data           <= RESET_VALUE;
+      dst_committed_data <= RESET_VALUE;
       dst_valid          <= 1'b0;
       dst_pending_data   <= RESET_VALUE;
       dst_pending_valid  <= 1'b0;
@@ -150,7 +170,7 @@ module cdc_bus_update #(
       if (dst_req_event) begin
         dst_ack_tgl <= ~dst_ack_tgl;
         if (dst_accept) begin
-          dst_data          <= src_send_data;
+          dst_committed_data <= src_send_data;
           dst_valid         <= 1'b1;
           dst_pending_valid <= 1'b0;
         end else begin
@@ -158,7 +178,7 @@ module cdc_bus_update #(
           dst_pending_valid <= 1'b1;
         end
       end else if (dst_accept && dst_pending_valid) begin
-        dst_data          <= dst_pending_data;
+        dst_committed_data <= dst_pending_data;
         dst_valid         <= 1'b1;
         dst_pending_valid <= 1'b0;
       end

@@ -10,7 +10,10 @@ reset cancels the remaining stream, after which a fresh marker must be delivered
 Required scenario counters observe accepted commands and output handshakes.
 `test5` must reach every storage position, pass/discard, length-one and
 maximum-length replay, finite/infinite output, stalled replay, and reset during
-both replay types. Directed boundary requests precede the randomized phase.
+both replay types. Directed requests check that replay starts on the cycle
+after the command, sustains one word per ready cycle across wraps, and accepts
+a waiting pass word immediately after the last word. These include 257
+repetitions of a single slot and two passes through all eight slots.
 
 The older directed tests also gate success on their completed output checks.
 `test2` initializes all eight positions and verifies every finite replay word,

@@ -89,7 +89,18 @@ This split is one of the most important maintenance facts in the subsystem: the 
 
 The supported operations are defined by the control-bit layout and operation enum in [`config.vh`]({{ source_file("ip/streamer/config.vh") }}). These include direct loads, bitwise updates, replay-related control, retrigger behavior, and PRNG-backed output generation.
 
-[`preprocessor.sv`]({{ source_file("ip/streamer/preprocessor.sv") }}) exists to support second-level compression features such as short stored subsequences and replay.
+The decoder applies a relative operation once, on the first sample of a run, using the last emitted value or the configured initial value. A PRNG run consumes one registered random word per emitted sample. Stalls hold the pending word, and a relative operation after a PRNG run uses the last random word actually emitted. Logical shifts by 32 or more produce zero.
+
+Both features are enabled by default. For a smaller build, uncomment either or both defines in `ip/streamer/config.vh` and rebuild `pulsepins.rbf`:
+
+| Compile-time define | Behavior of the reduced build |
+| --- | --- |
+| `DISABLE_PRNG` | Ignore the PRNG flag and execute the record's ordinary operation. |
+| `DISABLE_VARIABLE_SHIFTS` | Treat left and right shifts as direct loads of the data field. |
+
+These settings apply to all four streamers. The record format and counts stay the same; use the full build for programs that depend on the omitted operations.
+
+[`preprocessor.sv`]({{ source_file("ip/streamer/preprocessor.sv") }}) stores up to eight encoded records between the two input FIFOs. A replay command prefetches slot zero on the command edge. The first record is available on the next cycle, followed by one record per ready cycle, including across repetition boundaries. Backpressure holds the current word and position. A repetition count of zero repeats indefinitely; a length of zero emits nothing.
 
 ### 4. Output-domain crossing
 
