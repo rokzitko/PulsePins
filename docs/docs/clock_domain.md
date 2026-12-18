@@ -353,6 +353,12 @@ can affect FIFO reads. This keeps the comparison off the FIFO address path witho
 Check `report_net_delay` in TimeQuest for all 128 tag bits (four streamers × 32 bits). The 4 ns
 limit leaves room for clock skew and register timing within one 150 MHz core period.
 
+The PPS and `sigA` timestamp adapters and their FIFO RAMs all use `core_clk`.
+Each 32-bit adapter-to-RAM path has a 0.100 ns `set_min_delay` to give the fitter
+extra hold margin while accounting for clock skew. The SDC requires 32 launch
+and 32 capture registers per FIFO. If Platform Designer renumbers adapters or
+changes FIFO storage, check both selectors against the generated connections.
+
 For block-level latency and CDC visibility behavior, see [RTL latency and timing](latency.md).
 
 Examples covered by those groups include:

@@ -37,7 +37,7 @@ IPSOURCE=$(wildcard ip/*/*.v) $(wildcard ip/*/*.vh) $(wildcard ip/*/*.sv)
 # Optional local overrides
 -include Makefile.local
 
-.PHONY: c++ board-smoke dev-check timing-check timing-sdc-check
+.PHONY: c++ board-smoke dev-check timing-check timing-sdc-check timing-matrix playback-matrix runtime-matrix
 # Full hardware + host-software build. This is the main project build entry point.
 all: ${HPS} ${SOF} ${RBF} c++
 
@@ -58,6 +58,16 @@ timing-check:
 
 timing-sdc-check:
 	python3 scripts/check_quartus_timing.py --root . --sdc-only
+
+timing-matrix: timing-sdc-check
+	${QDIR}/quartus_sta -t scripts/check_runtime.tcl
+
+playback-matrix:
+	python3 scripts/runtime/simulate.py . $(if $(RUNTIME_OUTPUT),"$(RUNTIME_OUTPUT)") $(if $(RUNTIME_REFERENCE),--reference "$(RUNTIME_REFERENCE)")
+
+# A failed timing profile must not prevent the behavioral comparisons.
+runtime-matrix:
+	$(MAKE) --keep-going timing-matrix playback-matrix
 
 ${SOPC}: ${QSYSIN} ${IPSOURCE} $(wildcard *_hw.tcl)
 	bash -o pipefail -c '${QSYS} --synthesis=VERILOG ${QSYSIN} 2>&1 | tee build-log-qsys'
@@ -158,6 +168,8 @@ clean:
 	${RM} -r build-log-*
 	${RM} -r sha256.pulsepins.rbf sha256.pulsepins.sof
 	${RM} -r report_divclk_worst_100.rpt
+	${RM} runtime_???_nets_*.rpt runtime_???_setup.rpt
+	${RM} -r ip/streamer/.sim/runtime
 	${MAKE} -C c++ clean
 	${MAKE} -C python clean
 	${MAKE} -C docs clean

@@ -74,7 +74,7 @@
    {
       datum baseAddress
       {
-         value = "28928";
+         value = "4352";
          type = "String";
       }
    }
@@ -90,7 +90,7 @@
    {
       datum baseAddress
       {
-         value = "28672";
+         value = "4096";
          type = "String";
       }
    }
@@ -106,7 +106,7 @@
    {
       datum baseAddress
       {
-         value = "40960";
+         value = "8192";
          type = "String";
       }
    }
@@ -127,7 +127,7 @@
    {
       datum baseAddress
       {
-         value = "16384";
+         value = "0";
          type = "String";
       }
    }
@@ -135,7 +135,7 @@
    {
       datum baseAddress
       {
-         value = "17408";
+         value = "1024";
          type = "String";
       }
    }
@@ -159,7 +159,7 @@
    {
       datum baseAddress
       {
-         value = "16640";
+         value = "256";
          type = "String";
       }
    }
@@ -167,7 +167,7 @@
    {
       datum baseAddress
       {
-         value = "17664";
+         value = "1280";
          type = "String";
       }
    }
@@ -183,7 +183,7 @@
    {
       datum baseAddress
       {
-         value = "16896";
+         value = "512";
          type = "String";
       }
    }
@@ -191,7 +191,7 @@
    {
       datum baseAddress
       {
-         value = "17920";
+         value = "1536";
          type = "String";
       }
    }
@@ -207,7 +207,7 @@
    {
       datum baseAddress
       {
-         value = "17152";
+         value = "768";
          type = "String";
       }
    }
@@ -215,7 +215,7 @@
    {
       datum baseAddress
       {
-         value = "18176";
+         value = "1792";
          type = "String";
       }
    }
@@ -236,7 +236,7 @@
    {
       datum baseAddress
       {
-         value = "33024";
+         value = "256";
          type = "String";
       }
    }
@@ -244,7 +244,7 @@
    {
       datum baseAddress
       {
-         value = "32768";
+         value = "0";
          type = "String";
       }
    }
@@ -309,6 +309,38 @@
       datum baseAddress
       {
          value = "192";
+         type = "String";
+      }
+   }
+   element h2f_control.s0
+   {
+      datum baseAddress
+      {
+         value = "0";
+         type = "String";
+      }
+   }
+   element h2f_ingress.s0
+   {
+      datum baseAddress
+      {
+         value = "16384";
+         type = "String";
+      }
+   }
+   element h2f_playback.s0
+   {
+      datum baseAddress
+      {
+         value = "24576";
+         type = "String";
+      }
+   }
+   element h2f_capture.s0
+   {
+      datum baseAddress
+      {
+         value = "32768";
          type = "String";
       }
    }
@@ -632,7 +664,7 @@
    {
       datum baseAddress
       {
-         value = "24576";
+         value = "0";
          type = "String";
       }
    }
@@ -648,7 +680,7 @@
    {
       datum baseAddress
       {
-         value = "24832";
+         value = "256";
          type = "String";
       }
    }
@@ -664,7 +696,7 @@
    {
       datum baseAddress
       {
-         value = "25088";
+         value = "512";
          type = "String";
       }
    }
@@ -680,7 +712,7 @@
    {
       datum baseAddress
       {
-         value = "25344";
+         value = "768";
          type = "String";
       }
    }
@@ -764,7 +796,7 @@
    {
       datum baseAddress
       {
-         value = "20480";
+         value = "4096";
          type = "String";
       }
    }
@@ -1770,6 +1802,18 @@
   <parameter name="usb_mp_clk_div" value="0" />
   <parameter name="use_default_mpu_clk" value="true" />
  </module>
+ <module name="h2f_control" kind="pp_response_bridge" version="1.0" enabled="1">
+  <parameter name="ADDRESS_WIDTH" value="13" />
+ </module>
+ <module name="h2f_ingress" kind="pp_response_bridge" version="1.0" enabled="1">
+  <parameter name="ADDRESS_WIDTH" value="13" />
+ </module>
+ <module name="h2f_playback" kind="pp_response_bridge" version="1.0" enabled="1">
+  <parameter name="ADDRESS_WIDTH" value="13" />
+ </module>
+ <module name="h2f_capture" kind="pp_response_bridge" version="1.0" enabled="1">
+  <parameter name="ADDRESS_WIDTH" value="14" />
+ </module>
  <module name="h2f_pipeline" kind="altera_axi_bridge" version="21.1" enabled="1">
   <parameter name="ADDR_WIDTH" value="30" />
   <parameter name="AXI_VERSION" value="AXI3" />
@@ -2499,6 +2543,42 @@
    kind="avalon"
    version="21.1"
    start="h2f_pipeline.m0"
+   end="h2f_control.s0">
+  <parameter name="arbitrationPriority" value="1" />
+  <parameter name="baseAddress" value="0x0000" />
+  <parameter name="defaultConnection" value="false" />
+ </connection>
+ <connection
+   kind="avalon"
+   version="21.1"
+   start="h2f_pipeline.m0"
+   end="h2f_ingress.s0">
+  <parameter name="arbitrationPriority" value="1" />
+  <parameter name="baseAddress" value="0x4000" />
+  <parameter name="defaultConnection" value="false" />
+ </connection>
+ <connection
+   kind="avalon"
+   version="21.1"
+   start="h2f_pipeline.m0"
+   end="h2f_playback.s0">
+  <parameter name="arbitrationPriority" value="1" />
+  <parameter name="baseAddress" value="0x6000" />
+  <parameter name="defaultConnection" value="false" />
+ </connection>
+ <connection
+   kind="avalon"
+   version="21.1"
+   start="h2f_pipeline.m0"
+   end="h2f_capture.s0">
+  <parameter name="arbitrationPriority" value="1" />
+  <parameter name="baseAddress" value="0x8000" />
+  <parameter name="defaultConnection" value="false" />
+ </connection>
+ <connection
+   kind="avalon"
+   version="21.1"
+   start="h2f_control.m0"
    end="freq_meter_0.avalon_slave_0">
   <parameter name="arbitrationPriority" value="1" />
   <parameter name="baseAddress" value="0x00c0" />
@@ -2507,34 +2587,34 @@
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_playback.m0"
    end="combiner_trig.avs_s0">
   <parameter name="arbitrationPriority" value="1" />
-  <parameter name="baseAddress" value="0x7000" />
+  <parameter name="baseAddress" value="0x1000" />
   <parameter name="defaultConnection" value="false" />
  </connection>
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_playback.m0"
    end="combiner_qout.avs_s0">
   <parameter name="arbitrationPriority" value="1" />
-  <parameter name="baseAddress" value="0x7100" />
+  <parameter name="baseAddress" value="0x1100" />
   <parameter name="defaultConnection" value="false" />
  </connection>
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_ingress.m0"
    end="sysid_h2f.control_slave">
   <parameter name="arbitrationPriority" value="1" />
-  <parameter name="baseAddress" value="0x5000" />
+  <parameter name="baseAddress" value="0x1000" />
   <parameter name="defaultConnection" value="false" />
  </connection>
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_control.m0"
    end="msgdma_1.csr">
   <parameter name="arbitrationPriority" value="1" />
   <parameter name="baseAddress" value="0x1000" />
@@ -2552,88 +2632,88 @@
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_ingress.m0"
    end="fifo_1.in">
   <parameter name="arbitrationPriority" value="1" />
-  <parameter name="baseAddress" value="0x4000" />
+  <parameter name="baseAddress" value="0x0000" />
   <parameter name="defaultConnection" value="false" />
  </connection>
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_ingress.m0"
    end="fifo_2.in">
   <parameter name="arbitrationPriority" value="1" />
-  <parameter name="baseAddress" value="0x4100" />
+  <parameter name="baseAddress" value="0x0100" />
   <parameter name="defaultConnection" value="false" />
  </connection>
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_ingress.m0"
    end="fifo_3.in">
   <parameter name="arbitrationPriority" value="1" />
-  <parameter name="baseAddress" value="0x4200" />
+  <parameter name="baseAddress" value="0x0200" />
   <parameter name="defaultConnection" value="false" />
  </connection>
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_ingress.m0"
    end="fifo_4.in">
   <parameter name="arbitrationPriority" value="1" />
-  <parameter name="baseAddress" value="0x4300" />
+  <parameter name="baseAddress" value="0x0300" />
   <parameter name="defaultConnection" value="false" />
  </connection>
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_ingress.m0"
    end="fifo_1.in_csr">
   <parameter name="arbitrationPriority" value="1" />
-  <parameter name="baseAddress" value="0x4400" />
+  <parameter name="baseAddress" value="0x0400" />
   <parameter name="defaultConnection" value="false" />
  </connection>
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_capture.m0"
    end="fifo_rl.in_csr">
   <parameter name="arbitrationPriority" value="1" />
-  <parameter name="baseAddress" value="0x8100" />
+  <parameter name="baseAddress" value="0x0100" />
   <parameter name="defaultConnection" value="false" />
  </connection>
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_ingress.m0"
    end="fifo_2.in_csr">
   <parameter name="arbitrationPriority" value="1" />
-  <parameter name="baseAddress" value="0x4500" />
+  <parameter name="baseAddress" value="0x0500" />
   <parameter name="defaultConnection" value="false" />
  </connection>
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_ingress.m0"
    end="fifo_3.in_csr">
   <parameter name="arbitrationPriority" value="1" />
-  <parameter name="baseAddress" value="0x4600" />
+  <parameter name="baseAddress" value="0x0600" />
   <parameter name="defaultConnection" value="false" />
  </connection>
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_ingress.m0"
    end="fifo_4.in_csr">
   <parameter name="arbitrationPriority" value="1" />
-  <parameter name="baseAddress" value="0x4700" />
+  <parameter name="baseAddress" value="0x0700" />
   <parameter name="defaultConnection" value="false" />
  </connection>
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_control.m0"
    end="fifo_ts_pps.in_csr">
   <parameter name="arbitrationPriority" value="1" />
   <parameter name="baseAddress" value="0x0060" />
@@ -2642,7 +2722,7 @@
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_control.m0"
    end="fifo_ts_sigA.in_csr">
   <parameter name="arbitrationPriority" value="1" />
   <parameter name="baseAddress" value="0x0100" />
@@ -2651,7 +2731,7 @@
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_control.m0"
    end="ts_core_pps.s0">
   <parameter name="arbitrationPriority" value="1" />
   <parameter name="baseAddress" value="0x0120" />
@@ -2660,16 +2740,16 @@
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_capture.m0"
    end="fifo_rl.out">
   <parameter name="arbitrationPriority" value="1" />
-  <parameter name="baseAddress" value="0x8000" />
+  <parameter name="baseAddress" value="0x0000" />
   <parameter name="defaultConnection" value="false" />
  </connection>
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_control.m0"
    end="fifo_ts_pps.out">
   <parameter name="arbitrationPriority" value="1" />
   <parameter name="baseAddress" value="0x0040" />
@@ -2678,7 +2758,7 @@
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_control.m0"
    end="fifo_ts_sigA.out">
   <parameter name="arbitrationPriority" value="1" />
   <parameter name="baseAddress" value="0x0080" />
@@ -2687,16 +2767,16 @@
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_playback.m0"
    end="st_interface_1.s0">
   <parameter name="arbitrationPriority" value="1" />
-  <parameter name="baseAddress" value="0x6000" />
+  <parameter name="baseAddress" value="0x0000" />
   <parameter name="defaultConnection" value="false" />
  </connection>
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_control.m0"
    end="rl_encoder_if.s0">
   <parameter name="arbitrationPriority" value="1" />
   <parameter name="baseAddress" value="0x0000" />
@@ -2705,34 +2785,34 @@
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_playback.m0"
    end="st_interface_2.s0">
   <parameter name="arbitrationPriority" value="1" />
-  <parameter name="baseAddress" value="0x6100" />
+  <parameter name="baseAddress" value="0x0100" />
   <parameter name="defaultConnection" value="false" />
  </connection>
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_playback.m0"
    end="st_interface_3.s0">
   <parameter name="arbitrationPriority" value="1" />
-  <parameter name="baseAddress" value="0x6200" />
+  <parameter name="baseAddress" value="0x0200" />
   <parameter name="defaultConnection" value="false" />
  </connection>
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_playback.m0"
    end="st_interface_4.s0">
   <parameter name="arbitrationPriority" value="1" />
-  <parameter name="baseAddress" value="0x6300" />
+  <parameter name="baseAddress" value="0x0300" />
   <parameter name="defaultConnection" value="false" />
  </connection>
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_control.m0"
    end="st_mux_1.s0">
   <parameter name="arbitrationPriority" value="1" />
   <parameter name="baseAddress" value="0x1100" />
@@ -2741,10 +2821,10 @@
  <connection
    kind="avalon"
    version="21.1"
-   start="h2f_pipeline.m0"
+   start="h2f_capture.m0"
    end="counter_q.s0">
   <parameter name="arbitrationPriority" value="1" />
-  <parameter name="baseAddress" value="0xa000" />
+  <parameter name="baseAddress" value="0x2000" />
   <parameter name="defaultConnection" value="false" />
  </connection>
  <connection
@@ -3159,6 +3239,26 @@
    kind="clock"
    version="21.1"
    start="pll_core_clk.outclk0"
+   end="h2f_control.clk" />
+ <connection
+   kind="clock"
+   version="21.1"
+   start="pll_core_clk.outclk0"
+   end="h2f_ingress.clk" />
+ <connection
+   kind="clock"
+   version="21.1"
+   start="pll_core_clk.outclk0"
+   end="h2f_playback.clk" />
+ <connection
+   kind="clock"
+   version="21.1"
+   start="pll_core_clk.outclk0"
+   end="h2f_capture.clk" />
+ <connection
+   kind="clock"
+   version="21.1"
+   start="pll_core_clk.outclk0"
    end="h2f_lw_pipeline.clk" />
  <connection
    kind="clock"
@@ -3271,6 +3371,26 @@
    version="21.1"
    start="reset_bridge_0.out_reset"
    end="h2f_pipeline.clk_reset" />
+ <connection
+   kind="reset"
+   version="21.1"
+   start="reset_bridge_0.out_reset"
+   end="h2f_control.reset" />
+ <connection
+   kind="reset"
+   version="21.1"
+   start="reset_bridge_0.out_reset"
+   end="h2f_ingress.reset" />
+ <connection
+   kind="reset"
+   version="21.1"
+   start="reset_bridge_0.out_reset"
+   end="h2f_playback.reset" />
+ <connection
+   kind="reset"
+   version="21.1"
+   start="reset_bridge_0.out_reset"
+   end="h2f_capture.reset" />
  <connection
    kind="reset"
    version="21.1"
@@ -3447,6 +3567,4 @@
  <interconnectRequirement for="$system" name="qsys_mm.maxAdditionalLatency" value="3" />
  <interconnectRequirement for="mm_interconnect_1|router.src/h2f_pipeline_m0_wr_limiter.cmd_sink" name="qsys_mm.postTransform.pipelineCount" value="1" />
  <interconnectRequirement for="mm_interconnect_1|h2f_pipeline_m0_wr_limiter.cmd_src/cmd_demux.sink" name="qsys_mm.postTransform.pipelineCount" value="0" />
- <interconnectRequirement for="mm_interconnect_1|cmd_mux_016.src/fifo_ts_sigA_in_csr_cmd_width_adapter.sink" name="qsys_mm.postTransform.pipelineCount" value="1" />
- <interconnectRequirement for="mm_interconnect_1|fifo_ts_sigA_in_csr_burst_adapter.source0/fifo_ts_sigA_in_csr_agent.cp" name="qsys_mm.postTransform.pipelineCount" value="0" />
 </system>

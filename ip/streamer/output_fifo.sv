@@ -200,9 +200,15 @@ end
 
   // ---- Simulation guards ----
   // synthesis translate_off
-  always_ff @(posedge wrclk) if (!reset) begin
-    assert(!(almost_full && wrreq))
-      else $error("Write attempted while FIFO almost_full");
+  // The decoder registers wrreq, so the first almost_full cycle can still
+  // carry the previous cycle's accepted sample into the reserved space.
+  logic throttled;
+  always_ff @(posedge wrclk) begin
+    throttled <= !reset && almost_full;
+    if (!reset && wrreq) begin
+      assert(!throttled) else $error("Write after FIFO throttle");
+      assert(used < widthu'(length)) else $error("Write to full output FIFO");
+    end
   end
   // synthesis translate_on
 

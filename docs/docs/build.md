@@ -21,6 +21,7 @@ Relevant targets in [`Makefile`]({{ source_file("Makefile") }}):
 * `dev-check` - consolidated local checks
 * `timing-check` - parse existing Quartus reports and enforce timing signoff checks
 * `timing-sdc-check` - parse existing Quartus reports and check only project SDC handling
+* `runtime-matrix` - run `timing-matrix` and `playback-matrix` at 100, 125 and 150 MHz on the same generated design
 * `board-smoke` - fast manual live-board smoke pass against local build outputs
 * `copy` - copy `pulsepins.rbf` to the target board
 * `copy_boot` - copy the RBF to the boot partition path
@@ -67,13 +68,66 @@ After a Quartus build, run `make timing-check` from the repository root to re-ch
 
 For detailed post-fit diagnostics, run `quartus_sta -t report_divclk.tcl` from the repository root. `report_divclk_worst_100.rpt` lists up to 100 distinct setup and recovery endpoints per slow corner for the core PLL and the internal streamer clock after the clock mux. It also reports the worst setup path into the decoder, replay preprocessor, output combiner, CRC and selected counters even when other logic dominates the clock-wide reports. Check both clock periods against the 150 MHz (approximately 6.667 ns) build target in `pulsepins.sta.rpt`.
 
-To check the same fit at the runtime **125 MHz** setting, run `make timing-sdc-check` and then
-`quartus_sta -t scripts/check_runtime_125.tcl` from the repository root. The script applies
-`2,20,4` to both PLLs in memory, checks the 8 ns clocks, and reports the worst setup, hold,
-recovery, removal, pulse width and net delay slack at all four corners. `runtime_125_nets_*.rpt`
-includes all 128 [reload acknowledgement bits](clock_domain.md). The runtime analysis produces
-PLL multiplier warnings (20 instead of the fitted 12). A pass covers the 125 MHz profile only;
-`make timing-check` still checks the fitted 150 MHz clocks used at startup and after reset.
+### Comparing runtime clock profiles
+
+After each full fit, run `make runtime-matrix` in the fitted project. It needs the Quartus
+database, the matching `base_hps/synthesis` output and Questa with `altera_mf_ver` and
+`lpm_ver` mapped. The two checks run independently, so a failing timing profile still
+gets a playback test. The target exits nonzero if either check fails.
+
+* `make timing-matrix` checks the project SDC and runs
+  [`scripts/check_runtime.tcl`]({{ source_file("scripts/check_runtime.tcl") }}).
+  It analyzes native 150 MHz (`N,M,C = 2,12,2`) first, then applies 125 MHz (`2,20,4`)
+  and 100 MHz (`5,40,4`) to both PLLs in memory. PLL ratio cross-check warnings are
+  expected during the overrides. It verifies the core, internal and muxed streamer periods
+  and prints the four-corner minimum slacks in ns. Negative slack includes the number
+  of failing endpoints and total negative slack per corner, counting each endpoint once.
+  `runtime_<MHz>_setup.rpt` lists failing setup paths; `runtime_<MHz>_nets_*.rpt`
+  includes the 128 [reload acknowledgement bits](clock_domain.md).
+  `quartus_sta -t scripts/check_runtime_125.tcl` still checks just 125 MHz.
+  Use `make timing-check` for native build signoff, including unconstrained paths.
+* `make playback-matrix` runs the [generated-system bench]({{ source_file("scripts/runtime/playback.sv") }}).
+  An AXI3 host drives the generated fabric, one streamer via mSGDMA with a stalled SDRAM
+  model and three via FIFO writes. The bench checks 8,320 consecutive samples per
+  channel against an independent decoder, the combined output, strobe timing, CRCs,
+  gate pauses, retrigger, termination, underrun policies and write ordering with a full FIFO.
+  It records each cycle from trigger activation and compares the three traces. These
+  are functional simulations; the physical timing margins come from STA.
+
+Save traces in a new directory for the reference fit, then point the next fit at it:
+
+```bash
+make runtime-matrix RUNTIME_OUTPUT=/path/to/reference-traces
+# In the next fitted project:
+make runtime-matrix RUNTIME_REFERENCE=/path/to/reference-traces
+```
+
+By default the bench prints a fresh directory under `ip/streamer/.sim/runtime/`.
+`RUNTIME_REFERENCE` compares each rate with its corresponding reference, allowing
+setup transactions to take different numbers of clocks before activation.
+
+For physical validation, copy [`board.sh`]({{ source_file("scripts/runtime/board.sh") }})
+and [`replay.py`]({{ source_file("scripts/runtime/replay.py") }}) together to the
+DE10-Nano. Run the script from a bundle containing one RBF, matching ARM tools and
+command links, and a `SHA256SUMS` manifest. Supply the `SYSID_TIMESTAMP` from that
+fit's `hps_0.h` as an epoch value. For example:
+
+```bash
+./board.sh 1797432962 all
+./board.sh 1797432962 125 setup-only
+```
+
+`all` runs 100, 125 and 150 MHz in order. Each rate reloads the same image, selects
+the internal clock, checks the timestamp and ABI, programs the internal PLL before
+the core PLL when slowing down, and verifies both register readbacks and all three
+frequency meters after S2F reset. `setup-only` stops there. Full sweeps use the
+board's Python bindings to trigger four streams together. Complementary replay words
+keep the combined readback short while every channel changes on each sample. The test
+checks each channel's CRC and FIFO counts, the combined values, and exactly one
+8,320-clock packet with no gap. It then runs `/home/root/run_all_tests`, restoring the
+requested rate when `testqout` calls `ppreset`. Logs and test reports are saved under
+`/var/volatile/pp-<MHz>.*`. A failed test makes the sweep exit nonzero after the remaining
+rates. The last selected rate stays active.
 
 ### C++ build
 

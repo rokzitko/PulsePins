@@ -78,6 +78,21 @@ set_net_delay -max 4.000 \
   -from [get_registers {*|initial_reload_ack_cdc_inst|src_send_data[*]*}] \
   -to $RELOAD_TAG_SAMPLES
 
+# Apply a skew-aware hold margin only to the 32 PPS data paths
+# from the timestamp adapter to the FIFO M10K input registers.
+set PPS_FIFO_DATA [require_collection_size PPS_FIFO_DATA \
+  [get_registers -nowarn {*|avalon_st_adapter_002|data_format_adapter_0|out_data[*]}] 32]
+set PPS_FIFO_CAPTURE [require_collection_size PPS_FIFO_CAPTURE \
+  [get_keepers -nowarn {*|fifo_ts_pps|*|FIFOram|*~porta_datain_reg*}] 32]
+set_min_delay -from $PPS_FIFO_DATA -to $PPS_FIFO_CAPTURE 0.100
+
+# Apply the same hold margin to the 32 sigA FIFO data paths.
+set SIGA_FIFO_DATA [require_collection_size SIGA_FIFO_DATA \
+  [get_registers -nowarn {*|avalon_st_adapter_003|data_format_adapter_0|out_data[*]}] 32]
+set SIGA_FIFO_CAPTURE [require_collection_size SIGA_FIFO_CAPTURE \
+  [get_keepers -nowarn {*|fifo_ts_siga|*|FIFOram|*~porta_datain_reg*}] 32]
+set_min_delay -from $SIGA_FIFO_DATA -to $SIGA_FIFO_CAPTURE 0.100
+
 
 # Board/user/HPS peripheral ports below have no single board-level setup/hold
 # contract to the FPGA timing clocks. Internal paths are still timed after the
