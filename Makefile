@@ -9,8 +9,8 @@ TARGETHOST ?= de10nano
 SCP_TARGET ?= $(TARGETHOST)
 BOOT_MOUNT ?= /home/root/fat
 
-# Quartus bin directory. Override in `Makefile.local` if the toolchain lives elsewhere.
-QDIR ?= ${HOME}/intelFPGA_lite/21.1/quartus/bin
+# Quartus 24.1 matches the generated IP checked by scripts/prepare_dma.py.
+QDIR ?= ${HOME}/altera_lite/24.1std/quartus/bin
 QUARTUS_ROOT ?= $(abspath ${QDIR}/..)
 QSYS_DIR ?= ${QUARTUS_ROOT}/sopc_builder/bin
 CHECK_QUARTUS_TIMING ?= 1

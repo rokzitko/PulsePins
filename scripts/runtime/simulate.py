@@ -1,4 +1,4 @@
-"""Exercise a generated PulsePins system at all three internal clock rates."""
+"""Exercise a generated PulsePins system at both internal clock rates."""
 
 import argparse
 from datetime import datetime
@@ -8,7 +8,7 @@ import subprocess
 
 
 HERE = Path(__file__).resolve().parent
-RATES = (100, 125, 150)
+RATES = (100, 125)
 
 
 def system(project):

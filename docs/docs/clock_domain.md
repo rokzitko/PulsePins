@@ -22,8 +22,8 @@ Use single-bit synchronizers for individual flags or toggles. Use a dual-clock F
 | Name | RTL name / location | Function | Typical nominal value |
 | ---- | ------------------- | -------- | --------------------- |
 | `ref_clk` | [`pulsepins.sv`]({{ source_file("pulsepins.sv") }}) | board reference clock from `FPGA_CLK1_50` | 50 MHz |
-| `core_clk` | [`pulsepins.sv`]({{ source_file("pulsepins.sv") }}), Qsys/Platform Designer | main system/control clock | 150 MHz build target |
-| `int_clk` | [`pulsepins.sv`]({{ source_file("pulsepins.sv") }}), PLL output | internal candidate streaming clock | 150 MHz build target |
+| `core_clk` | [`pulsepins.sv`]({{ source_file("pulsepins.sv") }}), Qsys/Platform Designer | main system/control clock | 125 MHz build target |
+| `int_clk` | [`pulsepins.sv`]({{ source_file("pulsepins.sv") }}), PLL output | internal candidate streaming clock | 125 MHz build target |
 | `streamer_clk` | [`pulsepins.sv`]({{ source_file("pulsepins.sv") }}), streamer path | active output/streaming clock | selected source |
 | `ext_clk` | concept in C++; physical `EXT_CLKp` in RTL | external candidate source for `streamer_clk` | user supplied |
 | `clean_clk` | [`pulsepins.sv`]({{ source_file("pulsepins.sv") }}) | regenerated external clock from simple PLL cleaner | depends on external clock |
@@ -32,7 +32,7 @@ Use single-bit synchronizers for individual flags or toggles. Use a dual-clock F
 | `avs_clk` | [`freq_meter.sv`]({{ source_file("ip/freq_meter/freq_meter.sv") }}) | frequency-meter Avalon-MM clock | system integration defined |
 | `clk` in `ts_core` | [`ts_core.sv`]({{ source_file("ip/ts_core/ts_core.sv") }}) | timestamp timebase clock | integration defined |
 
-The two PLLs in [`base_hps.qsys`]({{ source_file("base_hps.qsys") }}) target 150 MHz (approximately 6.667 ns). With the internal source selected, `STREAMER_FROM_INT` is the clock to check for playback timing. The decoder expands runs before the output FIFO and supplies at most one sample per `core_clk` cycle, so sustained playback requires `core_clk` at least as fast as `streamer_clk` and enough encoded input. The domains still cross through the dual-clock FIFO even at equal frequencies.
+The two PLLs in [`base_hps.qsys`]({{ source_file("base_hps.qsys") }}) start at 125 MHz (8 ns). The same image also targets 100 MHz (10 ns) with both PLLs reprogrammed. With the internal source selected, `STREAMER_FROM_INT` is the clock to check for playback timing. The decoder expands runs before the output FIFO and supplies at most one sample per `core_clk` cycle, so sustained playback requires `core_clk` at least as fast as `streamer_clk` and enough encoded input. The domains still cross through the dual-clock FIFO even at equal frequencies.
 
 ## Top-level clock tree
 
@@ -219,7 +219,7 @@ Current behavior:
 - synchronizer chain for `sig`
 - synchronizer chain for `sigA`
 - rising-edge capture in `clk`
-- the generated `sigA` sources share one reference-clock strobe per millisecond. The first rising edge sets the epoch. The strobe stays high for 8192 reference cycles to identify the core PLL ratio. At 100, 125 or 150 MHz, `periodic_epoch` generates later pulses locally every 100000, 125000 or 150000 clocks, with synchronous decade enables. Loss of PLL lock restarts acquisition. Other ratios use the synchronized reference strobes directly.
+- the generated `sigA` sources share one reference-clock strobe per millisecond. The first rising edge sets the epoch. The strobe stays high for 8192 reference cycles to identify the core PLL ratio. At 100 and 125 MHz, `periodic_epoch` generates later pulses locally every 100000 and 125000 clocks respectively, with synchronous decade enables. Loss of PLL lock restarts acquisition. Unrecognized ratios use the synchronized reference strobes directly.
 - internal PPS capture uses the one-second event of that same epoch, so its timestamp coincides with every thousandth generated millisecond. This removes a separate asynchronous sample of `PPS_XTAL` and changes the internal PPS phase by a few core clocks. The reference-domain elapsed counter and debug pin still use `PPS_XTAL`. Selecting `PPS_IN` still timestamps actual external edges through the original synchronizer.
 - three qualifiers select the 10 ms, 100 ms and 1 s subsets. They travel with the strobe and stay stable until the next millisecond. A 4 ns launch-net constraint, full-path checks and two sampling registers put them ahead of the three-stage strobe synchronizer.
 
@@ -360,7 +360,7 @@ The source holds the tag until acknowledged. The core samples it alongside the s
 synchronizer stage and registers the comparison alongside `dst_valid`. Only the qualified result
 can affect FIFO reads. This keeps the comparison off the FIFO address path without delaying reload.
 Check `report_net_delay` in TimeQuest for all 128 tag bits (four streamers × 32 bits). The 4 ns
-limit leaves room for clock skew and register timing within one 150 MHz core period.
+limit leaves at least 4 ns for clock skew and register timing within one core period.
 
 The PPS and `sigA` timestamp adapters and their FIFO RAMs all use `core_clk`.
 Each 32-bit adapter-to-RAM path has a 0.100 ns `set_min_delay` to give the fitter

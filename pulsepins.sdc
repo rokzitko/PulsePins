@@ -76,8 +76,16 @@ set_clock_groups -asynchronous \
   -group $CLEAN_STREAMER_DOMAIN \
   -group $HPS_PERIPH_DOMAIN
 
+# Aim for 1 ns of expansion room on each 125 MHz domain during placement
+# and routing. Sign off at the actual PLL periods and derived uncertainties.
+if {[info exists ::quartus(nameofexecutable)] && $::quartus(nameofexecutable) eq "quartus_fit"} {
+  set_clock_uncertainty -add -setup -from $CORE_DOMAIN -to $CORE_DOMAIN 1.000
+  set_clock_uncertainty -add -setup -from [get_clocks STREAMER_FROM_INT] -to [get_clocks STREAMER_FROM_INT] 1.000
+  post_message -type info "PulsePins additional fitter setup target: 1.000 ns"
+}
+
 # The return tag is sampled alongside the second request synchronizer flop.
-# Reserve the rest of the 6.666 ns core period for clock skew, tCO and setup.
+# Reserve the rest of the 8 ns core period for clock skew, tCO and setup.
 set RELOAD_TAG_SAMPLES [require_collection_size RELOAD_TAG_SAMPLES \
   [get_registers -nowarn {*|initial_reload_ack_cdc_inst|*sample[*]*}] 128]
 set_net_delay -max 4.000 \

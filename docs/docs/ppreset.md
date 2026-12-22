@@ -52,15 +52,15 @@ Shared startup options that are often relevant before a reset:
 
 ## Runtime clock settings
 
-An S2F reset can restore fitted PLL frequencies. In a DE10-Nano test of the 150 MHz image, a plain `ppreset` returned both `core_clk` and `int_clk` from 125 to 150 MHz. With the internal source selected, `streamer_clk` followed `int_clk`. An explicit source selection also pulses S2F reset.
+An S2F reset can restore `core_clk` and `int_clk` to the fitted 125 MHz. With the internal source selected, `streamer_clk` follows `int_clk`. An explicit source selection also pulses S2F reset.
 
-`PP_CORE_PLL` and `PP_INT_PLL` supply default profiles for every invocation. To select the internal source and then set both clocks to 125 MHz once:
+`PP_CORE_PLL` and `PP_INT_PLL` supply default profiles for every invocation. To select the internal source and slow both clocks to 100 MHz once, lower the streamer clock before the core clock:
 
 ```bash
 unset PP_CORE_PLL PP_INT_PLL PP_RESET_FPGA PP_INT_CLK PP_EXT_CLK PP_CLK
 ppreset -int_clk
-pptool -int_pll 125M
-pptool -core_pll 125M
+pptool -int_pll 100M
+pptool -core_pll 100M
 pptool
 ```
 

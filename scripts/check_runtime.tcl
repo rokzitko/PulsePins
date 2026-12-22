@@ -1,11 +1,10 @@
 # Run with quartus_sta -t scripts/check_runtime.tcl after fitting. Always
 # analyze the native clocks first, before replacing them in memory.
-if {![info exists runtime_rates]} { set runtime_rates {150 125 100} }
+if {![info exists runtime_rates]} { set runtime_rates {125 100} }
 
 proc set_profile {rate} {
     switch $rate {
-        150 { return }
-        125 { set profile {2 20 4} }
+        125 { return }
         100 { set profile {5 40 4} }
         default { error "Unsupported runtime frequency: $rate MHz" }
     }
@@ -83,8 +82,8 @@ proc check_net_delays {rate corner} {
     }
 
     # A two-flop request sync precedes the sample edge. Bound each full
-    # path including the force/XOR/mask LUT, leaving over 3 ns of the two
-    # 150 MHz periods for clock skew, tCO and setup.
+    # path including the force/XOR/mask LUT, leaving 6 ns of the two
+    # 125 MHz periods for clock skew, tCO and setup.
     set from_cfg [get_registers {*|combiner_qout|config_cdc|src_send_data[*]*}]
     set to_inputs [get_registers {*|combiner_qout|y?[*]*}]
     set paths [get_path -from $from_cfg -to $to_inputs -pairs_only -npaths 0]

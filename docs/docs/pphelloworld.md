@@ -44,7 +44,7 @@ After startup, all outputs toggle with frequency:
 
 * `streamer_clk / 1000`
 
-At 150 MHz that is 150 kHz, at 125 MHz it is 125 kHz, and at 100 MHz it is 100 kHz.
+At 125 MHz that is 125 kHz, and at 100 MHz it is 100 kHz.
 
 This makes `pphelloworld` useful for checking output toggling and the expected output rate on a scope.
 

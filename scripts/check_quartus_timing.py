@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
-REQUIRED_STREAMER_CLOCKS = ("STREAMER_FROM_INT", "STREAMER_FROM_CLEAN")
+PLL_OUTPUT = "u0|pll_{}_clk|altera_pll_i|cyclonev_pll|counter[0].output_counter|divclk"
+NATIVE_CLOCKS = (PLL_OUTPUT.format("core"), PLL_OUTPUT.format("int"), "STREAMER_FROM_INT")
 FORBIDDEN_STREAMER_CLOCKS = ("STREAMER_FROM_EXT",)
 
 
@@ -73,14 +74,18 @@ def check_flow_status(root: Path, findings: list[Finding]) -> None:
     findings.append(Finding("flow", "Flow Status line not found", path))
 
 
-def check_streamer_clocks(root: Path, findings: list[Finding]) -> None:
+def check_clocks(root: Path, findings: list[Finding]) -> None:
     path = root / "pulsepins.sta.rpt"
     if not path.exists():
         return
     text = path.read_text(errors="replace")
-    for clock in REQUIRED_STREAMER_CLOCKS:
-        if clock not in text:
-            findings.append(Finding("streamer-clock", f"required generated clock is missing from STA report: {clock}", path))
+    # Read the Clocks table: a mention elsewhere does not establish the fitted period.
+    periods = dict(re.findall(r"^; +(\S+) +; +Generated +; +(\d+(?:\.\d+)?) +;", text, re.M))
+    for clock in (*NATIVE_CLOCKS, "STREAMER_FROM_CLEAN"):
+        if clock not in periods:
+            findings.append(Finding("clock", f"required generated clock is missing from STA report: {clock}", path))
+        elif clock in NATIVE_CLOCKS and abs(float(periods[clock]) - 8.0) > 0.001:
+            findings.append(Finding("clock", f"expected 125 MHz (8 ns) on {clock}, got {periods[clock]} ns", path))
     for clock in FORBIDDEN_STREAMER_CLOCKS:
         if clock in text:
             findings.append(Finding("streamer-clock", f"obsolete generated clock name still appears in STA report: {clock}", path))
@@ -92,6 +97,7 @@ def parse_sta_summary(root: Path, findings: list[Finding]) -> None:
         return
     current_type = None
     current_type_line = None
+    setup = {PLL_OUTPUT.format("core"): {}, "STREAMER_FROM_INT": {}}
     for line_no, line in enumerate(read_lines(path), 1):
         if line.startswith("Type  :"):
             current_type = line.split(":", 1)[1].strip()
@@ -105,6 +111,15 @@ def parse_sta_summary(root: Path, findings: list[Finding]) -> None:
                 continue
             if slack < 0:
                 findings.append(Finding("timing", f"negative slack {slack:.3f} ns for {current_type}", path, current_type_line))
+            for clock in setup:
+                if current_type.endswith(f" Setup '{clock}'"):
+                    setup[clock][current_type] = slack
+
+    for clock, slacks in setup.items():
+        if len(slacks) != 4:
+            findings.append(Finding("timing", f"expected four setup corners for {clock}, got {len(slacks)}", path))
+        else:
+            print(f"Worst setup slack for {clock}: {min(slacks.values()):+.3f} ns")
 
 
 def parse_unconstrained_summary(root: Path, findings: list[Finding]) -> None:
@@ -158,7 +173,7 @@ def main() -> int:
     parser.add_argument(
         "--sdc-only",
         action="store_true",
-        help="only check project SDC integrity and streamer generated-clock presence",
+        help="only check project SDC integrity, generated clocks and native periods",
     )
     args = parser.parse_args()
 
@@ -175,7 +190,7 @@ def main() -> int:
         require_file(root, name, findings)
 
     scan_report_messages(root, ["build-log-compile", "pulsepins.fit.rpt", "pulsepins.sta.rpt"], findings)
-    check_streamer_clocks(root, findings)
+    check_clocks(root, findings)
 
     if not args.sdc_only:
         check_flow_status(root, findings)

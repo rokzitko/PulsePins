@@ -1487,10 +1487,14 @@ TEST_CASE("pll calculator respects encoded divider field limit") {
 }
 
 TEST_CASE("PLL profiles account for the fitted divide-by-two VCO post-divider") {
-  // The fitter uses 2,12,2 for 150 MHz: the physical VCO is at its 600 MHz minimum.
-  const auto native = pllcalc::make_parameters(2, 12, 2, 150e6);
-  CHECK(native.vco_hz == doctest::Approx(600e6));
-  CHECK(native.actual_hz == doctest::Approx(150e6));
+  // The generated 125 MHz PLL and the 100 MHz override used by TimeQuest.
+  const auto native = pllcalc::make_parameters(2, 15, 3, 125e6);
+  CHECK(native.vco_hz == doctest::Approx(750e6));
+  CHECK(native.actual_hz == doctest::Approx(125e6));
+  CHECK_NOTHROW(resolve_pll_profile_config("2,15,3"));
+  CHECK(resolve_pll_profile_config("100M").config == "5,40,4");
+
+  // Exercise the VCO limits independently of the operating profiles.
   CHECK_NOTHROW(resolve_pll_profile_config("2,12,2"));
   CHECK_NOTHROW(resolve_pll_profile_config("2,32,8"));
   CHECK_THROWS_AS(resolve_pll_profile_config("2,11,2"), std::runtime_error);

@@ -21,7 +21,7 @@ Relevant targets in [`Makefile`]({{ source_file("Makefile") }}):
 * `dev-check` - consolidated local checks
 * `timing-check` - parse existing Quartus reports and enforce timing signoff checks
 * `timing-sdc-check` - parse existing Quartus reports and check only project SDC handling
-* `runtime-matrix` - run `timing-matrix` and `playback-matrix` at 100, 125 and 150 MHz on the same generated design
+* `runtime-matrix` - run `timing-matrix` and `playback-matrix` at 100 and 125 MHz on the same generated design
 * `board-smoke` - fast manual live-board smoke pass against local build outputs
 * `copy` - copy `pulsepins.rbf` to the target board
 * `copy_boot` - copy the RBF to the boot partition path
@@ -123,15 +123,20 @@ Important outputs:
 * `pulsepins.sof` - SRAM Object File; Quartus-generated volatile FPGA programming image used for direct FPGA programming/debug loading
 * `pulsepins.rbf` - Raw Binary File; compact FPGA configuration bitstream used for boot/runtime deployment, including `FPGA-writeConfig` and boot-partition workflows
 
-`QDIR` can be overridden to point to a local Quartus `bin` directory, and `Makefile.local` can provide local overrides without changing the tracked build file. Qsys tools are resolved from the sibling `sopc_builder/bin` directory through `QUARTUS_ROOT` and `QSYS_DIR`, so the FPGA build does not rely on global `PATH` for Quartus tools. By default, the top-level FPGA build runs [`scripts/check_quartus_timing.py`]({{ source_file("scripts/check_quartus_timing.py") }}) after Quartus compilation and before RBF conversion, including on retries that reuse an existing SOF. A failed check leaves any previous RBF in place. Use `make CHECK_QUARTUS_TIMING=0` only for local/debug builds where timing signoff should be skipped deliberately.
+`QDIR` defaults to `~/altera_lite/24.1std/quartus/bin`. Override it on the `make` command line or in `Makefile.local` for another Quartus 24.1 installation. Qsys tools are resolved from the sibling `sopc_builder/bin` directory through `QUARTUS_ROOT` and `QSYS_DIR`, so the FPGA build does not rely on global `PATH` for Quartus tools. By default, the top-level FPGA build runs [`scripts/check_quartus_timing.py`]({{ source_file("scripts/check_quartus_timing.py") }}) after Quartus compilation and before RBF conversion, including on retries that reuse an existing SOF. A failed check leaves any previous RBF in place. Use `make CHECK_QUARTUS_TIMING=0` only for local/debug builds where timing signoff should be skipped deliberately.
 
 Clocking is a central part of the hardware build. The hardware design uses PLL-generated `core_clk` and `int_clk`, a
 selectable `streamer_clk` path, and explicit top-level timing constraints in [`pulsepins.sdc`]({{ source_file("pulsepins.sdc") }}). For the detailed clocking
 model and software clock control, see `clock_domain.md`.
 
-After a Quartus build, run `make timing-check` from the repository root to re-check existing reports without rebuilding. The checker parses the Quartus reports and fails on ignored project SDC constraints, missing streamer generated clocks, PLL clock cross-check warnings, unconstrained paths, or negative timing slack. Use `make timing-sdc-check` for the narrower project-SDC-only check.
+After a Quartus build, run `make timing-check` from the repository root to re-check existing reports without rebuilding. The checker verifies the native periods of both PLL outputs and the internal streamer clock after the mux. It reports the worst setup slack for the core and streamer across four corners. Ignored project SDC constraints, missing generated clocks, PLL clock cross-check warnings, unconstrained paths or negative slack fail the check. Use `make timing-sdc-check` for just the SDC and clock checks.
 
-For detailed post-fit diagnostics, run `quartus_sta -t report_divclk.tcl` from the repository root. `report_divclk_worst_100.rpt` lists up to 100 distinct setup and recovery endpoints per slow corner for the core PLL and the internal streamer clock after the clock mux. It also reports the worst setup path into the decoder, replay preprocessor, output combiner, CRC and selected counters even when other logic dominates the clock-wide reports. Check both clock periods against the 150 MHz (approximately 6.667 ns) build target in `pulsepins.sta.rpt`.
+Both PLLs start at **125 MHz (8 ns)**. To leave room for future logic, the fitter
+targets 1 ns of extra setup margin within `core_clk` and `STREAMER_FROM_INT`.
+TimeQuest reports the actual slack with normal PLL-derived uncertainty. Check
+both margins after each fit; the fitter target is not a guaranteed minimum.
+
+For detailed post-fit diagnostics, run `quartus_sta -t report_divclk.tcl` from the repository root. `report_divclk_worst_100.rpt` lists up to 100 distinct setup and recovery endpoints per slow corner for the core PLL and the internal streamer clock after the clock mux. It also reports the worst setup path into the decoder, replay preprocessor, output combiner, CRC and selected counters even when other logic dominates the clock-wide reports.
 
 ### Comparing runtime clock profiles
 
@@ -142,9 +147,9 @@ gets a playback test. The target exits nonzero if either check fails.
 
 * `make timing-matrix` checks the project SDC and runs
   [`scripts/check_runtime.tcl`]({{ source_file("scripts/check_runtime.tcl") }}).
-  It analyzes native 150 MHz (`N,M,C = 2,12,2`) first, then applies 125 MHz (`2,20,4`)
-  and 100 MHz (`5,40,4`) to both PLLs in memory. PLL ratio cross-check warnings are
-  expected during the overrides. It verifies the core, internal and muxed streamer periods
+  It analyzes the native 125 MHz clocks first, then applies 100 MHz (`N,M,C = 5,40,4`)
+  to both PLLs in memory. PLL ratio cross-check warnings are expected only during
+  the 100 MHz override. It verifies the core, internal and muxed streamer periods
   and prints the four-corner minimum slacks in ns. Negative slack includes the number
   of failing endpoints and total negative slack per corner, counting each endpoint once.
   `runtime_<MHz>_setup.rpt` lists failing setup paths; `runtime_<MHz>_nets_*.rpt`
@@ -156,7 +161,7 @@ gets a playback test. The target exits nonzero if either check fails.
   model and three via FIFO writes. The bench checks 8,320 consecutive samples per
   channel against an independent decoder, the combined output, strobe timing, CRCs,
   gate pauses, retrigger, termination, underrun policies and write ordering with a full FIFO.
-  It records each cycle from trigger activation and compares the three traces. These
+  It records each cycle from trigger activation and compares the two traces. These
   are functional simulations; the physical timing margins come from STA.
 
 Save traces in a new directory for the reference fit, then point the next fit at it:
@@ -175,14 +180,15 @@ For physical validation, copy [`board.sh`]({{ source_file("scripts/runtime/board
 and [`replay.py`]({{ source_file("scripts/runtime/replay.py") }}) together to the
 DE10-Nano. Run the script from a bundle containing one RBF, matching ARM tools and
 command links, and a `SHA256SUMS` manifest. Supply the `SYSID_TIMESTAMP` from that
-fit's `hps_0.h` as an epoch value. For example:
+fit's `hps_0.h` as an epoch value. For example, with the matching header in the bundle:
 
 ```bash
-./board.sh 1797432962 all
-./board.sh 1797432962 125 setup-only
+stamp=$(awk '$2 == "SYSID_TIMESTAMP" {print $3}' hps_0.h)
+./board.sh "$stamp" all
+./board.sh "$stamp" 125 setup-only
 ```
 
-`all` runs 100, 125 and 150 MHz in order. Each rate reloads the same image, selects
+`all` runs 100 MHz followed by 125 MHz. Each rate reloads the same image, selects
 the internal clock, checks the timestamp and ABI, programs the internal PLL before
 the core PLL when slowing down, and verifies both register readbacks and all three
 frequency meters after S2F reset. `setup-only` stops there. Full sweeps use the

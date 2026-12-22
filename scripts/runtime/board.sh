@@ -3,9 +3,11 @@
 # Run from a checksummed experimental bundle on the DE10-Nano.
 set -euo pipefail
 
+readonly native_mhz=125
+
 check_clocks() {
   awk -v core="$1" -v internal="$2" -v mode="${3:-setup}" \
-      -v stamp="$PP_STAMP" -v summary="$logfile" '
+      -v native="$native_mhz" -v stamp="$PP_STAMP" -v summary="$logfile" '
     function near(value, expected) {
       return value >= expected-0.1 && value <= expected+0.1
     }
@@ -36,7 +38,7 @@ check_clocks() {
     $1=="freq_meter:" && ($2=="core_clk" || $2=="int_clk" || $2=="streamer_clk") {
       expected=($2=="core_clk" ? core : internal)
       gsub(/\047/, "", $3) # frequency formatter groups fractional digits with apostrophes
-      if (mode=="reset" && near($3+0,150)) expected=150
+      if (mode=="reset" && near($3+0,native)) expected=native
       if ($4!="MHz" || !near($3+0,expected)) fail("Clock mismatch: " $0 ", expected " expected " MHz")
       rate[$2]=expected
     }
@@ -85,9 +87,9 @@ if [[ ${0##*/} == ppreset ]]; then
   exit 0
 fi
 
-if [[ ! ${1:-} =~ ^[0-9]+$ || ! ${2:-all} =~ ^(100|125|150|all)$ || $# -gt 3 ||
+if [[ ! ${1:-} =~ ^[0-9]+$ || ! ${2:-all} =~ ^(100|125|all)$ || $# -gt 3 ||
       ( $# == 3 && $3 != setup-only ) ]]; then
-  echo "Usage: board.sh SYSID_TIMESTAMP [all|100|125|150] [setup-only]" >&2
+  echo "Usage: board.sh SYSID_TIMESTAMP [all|100|125] [setup-only]" >&2
   exit 2
 fi
 export TZ=UTC0 LC_ALL=C PP_BUNDLE="$PWD"
@@ -105,7 +107,7 @@ sha256sum -c SHA256SUMS
 images=(*.rbf)
 [[ ${#images[@]} == 1 && -f ${images[0]} && -x ./pptool && -x ./ppreset ]]
 grep -Fqx "$(sha256sum "${images[0]}")" SHA256SUMS
-rates=(100 125 150)
+rates=(100 125)
 if [[ ${2:-all} != all ]]; then rates=("$2"); fi
 status=0
 for PP_MHZ in "${rates[@]}"; do
@@ -116,8 +118,8 @@ for PP_MHZ in "${rates[@]}"; do
   date -u '+%Y-%m-%d %H:%M:%S UTC' | tee "$logfile"
   ln -s "$(readlink -f "$0")" "$PP_TRIAL_DIR/ppreset"
   FPGA-writeConfig -f "${images[0]}"
-  ./pptool -quiet -int_clk 2>&1 | check_clocks 150 150
-  select_rate 150 150
+  ./pptool -quiet -int_clk 2>&1 | check_clocks "$native_mhz" "$native_mhz"
+  select_rate "$native_mhz" "$native_mhz"
   "$PP_TRIAL_DIR/ppreset" 2>&1 | check_clocks "$PP_MHZ" "$PP_MHZ" readback
   echo "Verified $PP_MHZ MHz: both PLL readbacks and three measured clocks after S2F reset."
   if [[ ${3:-} == setup-only ]]; then continue; fi
