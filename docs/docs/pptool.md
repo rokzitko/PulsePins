@@ -22,7 +22,9 @@ This means `pptool`, `ppfg`, `ppcounter`, `ppdelay`, and several other command n
 
 The clock-selection and PLL choices consumed during startup are resolved by [`c++/options.hh`]({{ source_file("c++/options.hh") }}), applied by [`c++/startup.hh`]({{ source_file("c++/startup.hh") }}), and packaged together by [`c++/host_runtime.hh`]({{ source_file("c++/host_runtime.hh") }}), which keeps startup behavior aligned across the main executables.
 
-By default, startup does not pulse the FPGA reset manager. Use `-reset_FPGA` or set `PP_RESET_FPGA` when a process-startup FPGA S2F reset is required. `ppreset` is the exception: it always performs that reset during startup.
+Run `pptool` without options to check the release, FPGA ABI and `freq_meter:` measurements. With the internal source selected, the 2026.12 image starts at 125 MHz (8 ns). For sequences timed in 10 ns steps, [switch both clocks to 100 MHz](ppreset.md#runtime-clock-settings).
+
+Use `-reset_FPGA` or set `PP_RESET_FPGA` when a process-startup FPGA S2F reset is required. `ppreset` always performs that reset. Explicit clock-source selection can also reset the PLLs, so check the measurements again after switching sources.
 
 At process exit, HostRuntime-based C++ tools warn about option-looking command-line tokens that were never consumed by the parser. This is a non-fatal diagnostic intended to catch stale or misspelled options without changing existing command return codes.
 

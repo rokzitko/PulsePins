@@ -28,9 +28,11 @@ On startup it:
 
 * configures realtime scheduling and locks memory pages
 * creates the shared `HostRuntime` and top-level `FPGA` wrapper
-* applies the requested clock and PLL settings; the FPGA reset-manager pulse runs only if `-reset_FPGA` or `PP_RESET_FPGA` is requested
+* applies the requested clock and PLL settings; `-reset_FPGA`, `PP_RESET_FPGA` and explicit clock-source selection can pulse S2F reset
 * reports the measured clocks using the frequency-meter block
 * accepts SCPI-style commands over the network
+
+The 2026.12 default is **125 MHz (8 ns)**. For existing sequences timed at 100 MHz, [set both clocks](ppreset.md#runtime-clock-settings) before starting the server and leave the clock options unset at startup. Query `CLOCK:STREAMER?` to confirm the rate. A `SEQ` command always supplies raw cycle counts.
 
 The transport is line-oriented. A single line may contain multiple commands separated by
 semicolons (`;`); `ppscpi` trims and dispatches each segment in order, with responses emitted
@@ -161,7 +163,7 @@ pulsepins-timeline-stream de10nano --print-sequence
 pulsepins-timeline-sweep de10nano --delays-us 0 5 10
 ```
 
-Live Timeline stream/sweep commands query `CLOCK:STREAMER?` before converting absolute-time pulses; pass `--clock-hz` only when you need to override the streamer-clock frequency measured by `ppscpi` at startup. Hardware-free preview and sweep `--dry-run` use the supplied/default dry-run clock.
+Live Timeline stream/sweep commands query `CLOCK:STREAMER?` before converting absolute-time pulses. Offline previews and sweep dry runs default to 100 MHz. Add `--clock-hz 125000000` for a 2026.12 preview. This option only affects conversion; see [Python timing and VCD previews](python.md#timing-and-vcd-previews).
 
 ## Notes
 

@@ -2,7 +2,7 @@
 
 ## Summary
 
-Use this page when checking how quickly an RTL event can become visible.
+Use this page when checking how quickly an RTL event can become visible. At the default 125 MHz, successive output cycles are 8 ns apart. At 100 MHz they are 10 ns apart. Trigger-to-pin latency also includes input sampling, trigger logic and the output path. The [timing diagrams](streamer_timing.md) show which edges advance playback.
 
 * Streamer output timing is owned by `streamer_clk`, not by the Avalon/control `clk`.
 * The streamer output FIFO is a CDC boundary. Trigger and gate changes affect output FIFO reads in `streamer_clk`, but FIFO and read-side state can still be visible after a gate closes.

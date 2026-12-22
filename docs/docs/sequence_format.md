@@ -40,6 +40,8 @@ Every metavariable is one numeric token. The accepted numeric spellings do not c
 
 A regular record has the form `OP C V`. For `C > 0`, the operation is applied once to the previous effective output `q`, and the result is emitted for `C` streamer-clock cycles.
 
+The file does not specify a clock. In PulsePins 2026.12, `d 125 0x1` lasts 1 µs at the default 125 MHz (8 ns per cycle) or 1.25 µs at 100 MHz (10 ns per cycle). See [converting a 100 MHz sequence](manual/text_sequence.md#converting-a-100-mhz-sequence).
+
 | Token | Effective result | Output qualifier |
 | ----- | ---------------- | ---------------- |
 | `d C V` | `V` | normal `qout_valid` and `qout_strobe` |

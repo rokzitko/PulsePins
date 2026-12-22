@@ -6,6 +6,8 @@ as a current-build binary sequence snapshot, or as any combination of those.
 
 Files exported by `ppread` can be replayed with [`ppplay`](ppplay.md). VCD exports use the
 default `outs` signal and `$timescale 10ns`, matching `ppplay`'s default VCD target and scale.
+Each file tick represents one qualified sample: 8 ns at 125 MHz or 10 ns at 100 MHz. Keep the [default import scale](ppplay.md#vcd-specific-options) for replay and record the capture clock separately.
+
 All exports represent only samples for which `qout_valid` was high, not the authored operators or control flow. Readback flushes a run when validity drops but records no duration for the invalid interval, so no-strobe states and trigger, gate, or idle gaps are absent from replay. The binary snapshot preserves normalized current-width captured elements and a force-trigger flag, which `ppread` writes as false, but loading requires matching control, count, value, and trigger widths and execution still depends on external hardware context.
 
 Command line arguments:

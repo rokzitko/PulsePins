@@ -1,9 +1,10 @@
 site_name: PulsePins Pulse Sequencer
-repo_url: https://github.com/rokzitko/pulsepins
+site_url: https://auger.ijs.si/pulsepins/site/
+repo_url: https://github.com/rokzitko/PulsePins
 edit_uri: edit/main/docs/docs/
 extra:
   source_repo: https://github.com/rokzitko/PulsePins
-  source_ref: 2026.06
+  source_ref: 2026.12
 nav:
   - Home: index.md
   - Get started:

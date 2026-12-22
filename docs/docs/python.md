@@ -83,7 +83,23 @@ pulsepins-timeline-stream de10nano --print-sequence
 pulsepins-timeline-sweep de10nano --delays-us 0 5 10
 ```
 
-Live Timeline stream/sweep commands query `CLOCK:STREAMER?` before converting absolute-time pulses; pass `--clock-hz` only when you need to override the board-reported clock. Offline preview and sweep `--dry-run` use the supplied/default dry-run clock.
+### Timing and VCD previews
+
+`pp.timeline(unit="us")` and live stream/sweep commands query `CLOCK:STREAMER?` for the board's clock. A 5 µs pulse uses 625 cycles at 125 MHz or 500 at 100 MHz. `Timeline` requires whole-cycle start times and durations. Rebuild the timeline after a clock change.
+
+Offline previews, notebook dry runs and sweep dry runs still default to 100 MHz. To preview the 2026.12 default, run:
+
+```bash
+pulsepins-timeline-preview --clock-hz 125000000 --svg timeline.svg
+```
+
+`--clock-hz` changes unit conversion only. The preview CLI writes one VCD tick per cycle with a default timescale of `10ns`. To view physical time at 125 MHz, use the Python API on a timeline built for 125 MHz:
+
+```python
+from pathlib import Path
+
+Path("timeline.vcd").write_text(timeline.to_vcd(timescale="1ns", ticks_per_cycle=8))
+```
 
 ## Board-native bindings
 
@@ -111,7 +127,7 @@ There are two practical ways to build/test the Python bindings:
 * build on the DE10-Nano board - this is the supported production path
 * build on a development machine - useful for syntax/import/API testing only
 
-True cross-compilation of the Python bindings is not supported.
+The supplied Makefile builds for the machine running it. The 2026.12 SD image includes prebuilt ARM Python 3.8 modules. For a local rebuild, use the board procedure below.
 
 ## Board build
 

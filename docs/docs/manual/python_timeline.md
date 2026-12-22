@@ -2,7 +2,7 @@
 
 ## Target profile/status
 
-This chapter targets current `main`, host/FPGA ABI 6, the released 32-bit DE10-Nano profile, and the current pure-Python `pulsepins` workstation client. Older release images or older Python packages may differ in server commands and `Timeline` methods; use software and documentation from a matching revision.
+This chapter uses PulsePins 2026.12 on the DE10-Nano (32 outputs, host/FPGA ABI 6) and the matching pure-Python `pulsepins` workstation client.
 
 Status: this is a source-aligned procedure, not a claim of bench validation.
 
@@ -37,58 +37,57 @@ PulsePins uses 3.3 V LVTTL signaling. Connect any instrument and board to a comm
 
 ## Procedure
 
-1. Choose the address actually configured on the board. The private address below is an example; replace it with the same real value in both the board and workstation terminals:
+### Board: start the SCPI server
 
-   ```bash
-   export BOARD_IP=192.168.10.25
-   ```
+Replace the example address with the actual board address in both terminals. Start `ppscpi` in the foreground with both PLLs at 125 MHz:
 
-2. On the board, start `ppscpi` in the foreground, explicitly select the 100 MHz internal streamer-clock profile, and bind it to that specific board address rather than `0.0.0.0`:
+```bash
+export BOARD_IP=192.168.10.25
+ppscpi -ip "$BOARD_IP" -int_clk -core_pll 125M -int_pll 125M
+```
 
-   ```bash
-   ppscpi -ip "$BOARD_IP" -int_pll 100M -int_clk
-   ```
+Check the `core_clk`, `int_clk` and `streamer_clk` readings at startup.
 
-3. On the workstation, install the current pure-Python client from the matching checkout and set the same explicit address:
+### Workstation: generate and run the timeline
 
-   ```bash
-   python3 -m pip install -e /path/to/PulsePins/python
-   export BOARD_IP=192.168.10.25
-   ```
+Install the pure-Python client from the matching checkout and set the board address:
 
-4. Run this current high-level API workflow on the workstation. It lets `pp.timeline(unit="us")` obtain the selected 100 MHz streamer clock from the board, uses `include_final=True`, previews exactly the generated text, streams one finite timeline, resets to zero, and terminates the tutorial server:
+```bash
+python3 -m pip install -e /path/to/PulsePins/python
+export BOARD_IP=192.168.10.25
+```
 
-   ```python
-   import os
+`pp.timeline(unit="us")` queries the board for the streamer frequency. The script prints the sequence, streams it once, resets the outputs to zero, and terminates the tutorial server:
 
-   from pulsepins import PulsePins
+```python
+import os
 
+from pulsepins import PulsePins
 
-   BOARD_IP = os.environ["BOARD_IP"]
-   sequence_options = {
-       "force_trigger": True,
-       "include_final": True,
-       "final_value": 0x0,
-   }
+sequence_options = {
+    "force_trigger": True,
+    "include_final": True,
+    "final_value": 0x0,
+}
 
-   with PulsePins(BOARD_IP) as pp:
-       print(pp.idn())
+with PulsePins(os.environ["BOARD_IP"]) as pp:
+    print(pp.idn())
+    print("Streamer clock (Hz):", pp.streamer_clock_hz())
 
-       timeline = pp.timeline(unit="us", initial_value=0x0)
-       timeline.channel("pulse", bit=0)
-       timeline.pulse("pulse", start=10, duration=5)
+    timeline = pp.timeline(unit="us", initial_value=0x0)
+    timeline.channel("pulse", bit=0)
+    timeline.pulse("pulse", start=10, duration=5)
 
-       sequence_text = timeline.to_sequence(**sequence_options)
-       print("Generated sequence:")
-       print(sequence_text, end="")
+    print("Generated sequence:")
+    print(timeline.to_sequence(**sequence_options), end="")
 
-       pp.reset()
-       print(pp.run(timeline, **sequence_options))
-       pp.reset()
-       pp.send("TERMINATE")
-   ```
+    pp.reset()
+    print(pp.run(timeline, **sequence_options))
+    pp.reset()
+    pp.send("TERMINATE")
+```
 
-5. Inspect the printed text before accepting the run. It must contain only bus values `0x0` and `0x1`, an explicit `final 0x0`, and `f` for forced triggering. Cycle counts are generated from the clock reported by this board rather than from a duplicated hard-coded conversion. Timeline start and duration values must convert to exact integer clock-cycle counts; the explicit 100 MHz profile makes 10 us and 5 us exactly representable.
+Inspect the printed text. At 125 MHz expect `d 1250 0x0` for the 10 µs wait and `d 625 0x1` for the 5 µs pulse, followed by `final 0x0` and `f` for forced triggering. At 100 MHz the same Python timings give counts of 1,000 and 500. Both intervals must convert to whole cycles.
 
 ## Expected result
 
@@ -129,7 +128,7 @@ If the workstation cannot connect, verify that both terminals use the same expli
 | Host version and bitstream timestamp | |
 | ABI version | `6` expected; record reported value |
 | Specific `BOARD_IP` and trusted network context | |
-| Reported streamer-clock frequency | `100 MHz` requested; record measured value |
+| Reported streamer-clock frequency | `125 MHz` requested; record measured value |
 | Generated sequence text and hash | |
 | Timeline channel, start, duration, and final value | `qout[0]`; `10 us`; `5 us`; `0x0` |
 | SCPI result | |

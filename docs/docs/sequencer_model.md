@@ -110,7 +110,9 @@ See [Streamer timing diagrams](streamer_timing.md) for trigger, gate, and retrig
 
 ## Clocks and output timing
 
-The main clocks are the 50 MHz board reference `ref_clk`, the control-side `core_clk`, the internal candidate output clock `int_clk`, and the selected `streamer_clk`. The released image normally uses 100 MHz for `core_clk` and `streamer_clk`, giving a 10 ns programmable output time step.
+The 50 MHz board reference `ref_clk` feeds two PLLs: `core_clk` runs the decoder and control logic, while `int_clk` supplies the internal output clock. The selected `streamer_clk` determines the time between output updates. The 2026.12 image starts both PLLs at **125 MHz (8 ns)** and supports [switching both to 100 MHz (10 ns)](ppreset.md#runtime-clock-settings).
+
+For uninterrupted playback, a run of `N` samples lasts `N / streamer_clk_hz` seconds. For example, `d 125 0x1` programs 1 µs at 125 MHz or 1.25 µs at 100 MHz. Trigger waits and gate pauses add elapsed time. The [latency reference](latency.md) describes the path from a trigger to the outputs.
 
 Decoded updates cross from the control side into `streamer_clk` through a dual-clock FIFO. `qout` updates on rising edges of `streamer_clk`; `qout_valid` qualifies ordinary output samples, and `qout_strobe` appears during the low phase of `streamer_clk`. Use one of those qualifiers to detect advancement because `qout` can hold its previous value while a gate is closed.
 

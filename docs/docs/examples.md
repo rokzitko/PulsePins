@@ -1,6 +1,6 @@
 # User manual
 
-This manual is organized around finite, reproducible laboratory tasks. It describes current `main`, host/FPGA ABI 6, and the released 32-bit DE10-Nano design. Older binary images may not provide every command or option used here; use documentation and software from the same revision.
+This manual is organized around finite, reproducible laboratory tasks. It describes PulsePins 2026.12, host/FPGA ABI 6, and the 32-bit DE10-Nano design. The default internal streamer clock is 125 MHz (8 ns). Older binary images may provide different commands or defaults.
 
 The chapters are source-reviewed procedures, not claims of bench validation. Record the actual hardware, clock, software revision, commands, and observations whenever you run one.
 
@@ -33,7 +33,7 @@ Read the [PulsePins text sequence format](sequence_format.md) before hand-author
 2. Confirm that the host software and FPGA image report the expected ABI.
 3. Disconnect incompatible external drivers and loads.
 4. Use 3.3 V-compatible, high-impedance inputs and a common ground.
-5. Record the active streamer clock instead of assuming 100 MHz.
+5. Record the active `streamer_clk`. Check it again after resets, especially when using the [100 MHz profile](ppreset.md#runtime-clock-settings).
 6. Keep the chapter's explicit output masks and final value.
 
 The manual uses finite operations by default. Command-reference pages may also describe continuous or low-level modes; those modes require their own interrupt, reset, output-state, and safe-rewiring procedure.

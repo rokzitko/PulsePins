@@ -29,7 +29,14 @@ Shared playback options such as `-check`, `-read`, `-timeout`, `-hard-timeout`, 
 * `-target NAME`: VCD signal name to convert; defaults to `outs`
 * `-scale N`: PulsePins output period in ns; VCD `$timescale` is parsed before timestamps are divided by this value. It must be greater than zero and defaults to `10`.
 
-These options are only valid for VCD input.
+These options are only valid for VCD input. `-scale` controls conversion to cycle counts and leaves the hardware clock unchanged.
+
+| Input and goal | At 125 MHz | At 100 MHz |
+| -------------- | ---------- | ---------- |
+| VCD with physical timestamps, preserve durations | `-scale 8` | `-scale 10` |
+| Unmodified `ppread` VCD, preserve sample counts | `-scale 10` (default) | `-scale 10` (default) |
+
+`ppread` writes one 10 ns file tick per qualified sample at either rate. To reproduce the duration of a captured run, replay its counts at the original streamer frequency.
 
 ## Format selection
 
@@ -69,10 +76,10 @@ records in a text sequence and configure their trigger routing.
 
 ### Other playback examples
 
-Replay a waveform from a VCD file:
+Replay an externally timed VCD waveform at the default 125 MHz:
 
 ```bash
-ppplay -force -file waveform.vcd
+ppplay -force -file waveform.vcd -scale 8
 ```
 
 Replay a PulsePins text sequence:
@@ -87,7 +94,7 @@ Replay a text sequence with explicit format selection:
 ppplay -force -file capture.txt -format text
 ```
 
-Replay a VCD using a specific signal and scale factor:
+Replay an externally timed VCD at 100 MHz with the target signal named explicitly:
 
 ```bash
 ppplay -force -file waveform.vcd -target outs -scale 10

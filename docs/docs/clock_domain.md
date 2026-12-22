@@ -22,8 +22,8 @@ Use single-bit synchronizers for individual flags or toggles. Use a dual-clock F
 | Name | RTL name / location | Function | Typical nominal value |
 | ---- | ------------------- | -------- | --------------------- |
 | `ref_clk` | [`pulsepins.sv`]({{ source_file("pulsepins.sv") }}) | board reference clock from `FPGA_CLK1_50` | 50 MHz |
-| `core_clk` | [`pulsepins.sv`]({{ source_file("pulsepins.sv") }}), Qsys/Platform Designer | main system/control clock | 125 MHz build target |
-| `int_clk` | [`pulsepins.sv`]({{ source_file("pulsepins.sv") }}), PLL output | internal candidate streaming clock | 125 MHz build target |
+| `core_clk` | [`pulsepins.sv`]({{ source_file("pulsepins.sv") }}), Qsys/Platform Designer | main system/control clock | 125 MHz default, 100 MHz selectable |
+| `int_clk` | [`pulsepins.sv`]({{ source_file("pulsepins.sv") }}), PLL output | internal candidate streaming clock | 125 MHz default, 100 MHz selectable |
 | `streamer_clk` | [`pulsepins.sv`]({{ source_file("pulsepins.sv") }}), streamer path | active output/streaming clock | selected source |
 | `ext_clk` | concept in C++; physical `EXT_CLKp` in RTL | external candidate source for `streamer_clk` | user supplied |
 | `clean_clk` | [`pulsepins.sv`]({{ source_file("pulsepins.sv") }}) | regenerated external clock from simple PLL cleaner | depends on external clock |
@@ -32,7 +32,9 @@ Use single-bit synchronizers for individual flags or toggles. Use a dual-clock F
 | `avs_clk` | [`freq_meter.sv`]({{ source_file("ip/freq_meter/freq_meter.sv") }}) | frequency-meter Avalon-MM clock | system integration defined |
 | `clk` in `ts_core` | [`ts_core.sv`]({{ source_file("ip/ts_core/ts_core.sv") }}) | timestamp timebase clock | integration defined |
 
-The two PLLs in [`base_hps.qsys`]({{ source_file("base_hps.qsys") }}) start at 125 MHz (8 ns). The same image also targets 100 MHz (10 ns) with both PLLs reprogrammed. With the internal source selected, `STREAMER_FROM_INT` is the clock to check for playback timing. The decoder expands runs before the output FIFO and supplies at most one sample per `core_clk` cycle, so sustained playback requires `core_clk` at least as fast as `streamer_clk` and enough encoded input. The domains still cross through the dual-clock FIFO even at equal frequencies.
+The two PLLs in [`base_hps.qsys`]({{ source_file("base_hps.qsys") }}) start at 125 MHz (8 ns). The [validated internal profiles](build.md#comparing-runtime-clock-profiles) run both PLLs at 125 MHz or both at 100 MHz (10 ns) on the same image. With the internal source selected, `STREAMER_FROM_INT` is the clock to check for playback timing.
+
+The decoder expands runs before the output FIFO and supplies at most one sample per `core_clk` cycle, so sustained playback requires `core_clk` at least as fast as `streamer_clk` and enough encoded input. The domains still cross through the dual-clock FIFO even at equal frequencies. The [external clock path](#streamer-clock-source-selection) has separate timing constraints.
 
 ## Top-level clock tree
 

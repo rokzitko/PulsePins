@@ -1,8 +1,19 @@
 # PulsePins manual
 
-PulsePins is an open-hardware FPGA pulse sequencer for laboratory timing and digital control. The released [DE10-Nano](https://www.terasic.com.tw/cgi-bin/page/archive.pl?Language=English&CategoryNo=167&No=1046) design provides 32 digital outputs, 3.3 V LVTTL signaling, and a 10 ns programmable time step at the default 100 MHz streamer clock.
+PulsePins is an open-hardware FPGA pulse sequencer for laboratory timing and digital control. **PulsePins 2026.12** drives 32 digital outputs on the [DE10-Nano](https://www.terasic.com.tw/cgi-bin/page/archive.pl?Language=English&CategoryNo=167&No=1046) with 3.3 V LVTTL signaling and an **8 ns programmable time step**.
 
-Project repository: [https://github.com/rokzitko/PulsePins](https://github.com/rokzitko/PulsePins).
+[Download 2026.12 and read the release notes](https://github.com/rokzitko/PulsePins/releases/tag/2026.12) · [Quick start](quick_start.md) · [Source code](https://github.com/rokzitko/PulsePins)
+
+## What changed in 2026.12
+
+The core and internal streamer now run together at **125 MHz** by default. The same FPGA image supports two validated internal clock settings:
+
+| Internal clocks | Time per output cycle | Cycles for a 1 µs pulse |
+| --------------- | --------------------- | ----------------------- |
+| 125 MHz (default) | 8 ns | 125 |
+| 100 MHz | 10 ns | 100 |
+
+If you are upgrading from 2026.06, [select 100 MHz](ppreset.md#runtime-clock-settings) to keep the duration of existing cycle counts, or [convert the counts](manual/text_sequence.md) for 125 MHz. Check the `streamer_clk` reading printed by `pptool` before running an experiment.
 
 ## Start by goal
 

@@ -2,7 +2,7 @@
 
 ## Target profile/status
 
-This chapter targets current `main`, host/FPGA ABI 6, and the released 32-bit DE10-Nano profile. Older release images may differ in available commands, options, startup output, or FPGA behavior; use documentation that matches the installed image when it is not a current-source build.
+This chapter uses PulsePins 2026.12 on the DE10-Nano (32 outputs, host/FPGA ABI 6).
 
 Status: this is a source-aligned procedure, not a claim of bench validation.
 
@@ -32,36 +32,40 @@ PulsePins uses 3.3 V LVTTL signaling. Connect the board and instrument to a comm
 
 ## Procedure
 
-1. Initialize the output to zero and note the reported ABI and streamer clock:
+Initialize the output to zero and note the reported ABI and streamer clock:
 
-   ```bash
-   ppreset -i 0x0
-   ```
+```bash
+ppreset -i 0x0
+```
 
-2. Create `qout0.seq` with exactly these records. Do not add a title, format header, blank prose, or comments; those are not records in the current parser grammar.
+Create `qout0.seq` with exactly these four records, without a header or comments:
 
-   ```text
-   d 1000000 0x1
-   d 1000000 0x0
-   final 0x0
-   f
-   ```
+```text
+d 1000000 0x1
+d 1000000 0x0
+final 0x0
+f
+```
 
-3. Interpret the records before playback. `d COUNT VALUE` applies the value for `COUNT` streamer-clock cycles. `final VALUE` terminates the finite sequence and selects the persistent final bus value. `f` requests forced triggering; it does not select the final value.
+`d COUNT VALUE` applies the value for `COUNT` streamer-clock cycles. `final VALUE` terminates the sequence and selects the persistent final bus value. `f` requests forced triggering.
 
-4. At 100 MHz, time in seconds is `COUNT / 100000000`. One cycle is 10 ns, so a count of 1,000,000 programs 10 ms. If the active clock is not 100 MHz, use `COUNT / reported_clock_hz` instead; the same file then has a different physical duration.
+Compute each run's duration in seconds as `COUNT / streamer_clk_hz`. At the default 125 MHz, 1,000,000 cycles take 8 ms. At 100 MHz they take 10 ms.
 
-5. Play the file. The `.seq` suffix is recognized as text, and `-format text` makes the selection explicit:
+Play the file. The `.seq` suffix is recognized as text, and `-format text` makes the selection explicit:
 
-   ```bash
-   ppplay -file qout0.seq -format text
-   ```
+```bash
+ppplay -file qout0.seq -format text
+```
 
 ## Expected result
 
-At a 100 MHz streamer clock, the regular data portion programs `qout[0]` high for 10 ms and low for 10 ms. Bits `qout[31:1]` remain low because the only nonzero value is `0x00000001`. The terminal record leaves the complete bus at `0x00000000`.
+At 125 MHz, `qout[0]` goes high for 8 ms and then low for 8 ms. Bits `qout[31:1]` remain low because the only nonzero value is `0x00000001`. The terminal record leaves the complete bus at `0x00000000`.
 
 The command is finite and the in-file `f` record starts it without waiting for an external trigger. These are programmed durations derived from the clock and counts, not reported bench measurements.
+
+## Converting a 100 MHz sequence
+
+To keep the original duration at 125 MHz, multiply each timed run count by `125 / 100`. For example, change both `1000000` counts above to `1250000` for 10 ms high and 10 ms low. Leave values, masks and repetition counts unchanged. A 10 ns interval cannot be represented exactly in 8 ns steps. If an interval needs a fractional number of cycles, [select 100 MHz](../ppreset.md#runtime-clock-settings) or decide how much rounding the experiment permits.
 
 ## Cleanup
 
@@ -77,7 +81,7 @@ The reset actively drives zero. Before connecting another driver, power down or 
 
 Observe `qout[1]` as the negative control; no record sets that bit, so it should stay low. If playback waits for a trigger, verify that the final token in the file is the standalone `f` record. If parsing fails, remove any comments, prose, or header and compare every token with the four-record example.
 
-If the observed duration does not match the 100 MHz calculation, use the streamer frequency printed by the same run rather than assuming 100 MHz. A host/FPGA ABI mismatch must be corrected rather than worked around in the sequence file.
+If the observed duration differs, check the `streamer_clk` frequency printed by that `ppplay` run. If the ABI differs, install matching host tools and FPGA firmware.
 
 ## Reproducibility record
 

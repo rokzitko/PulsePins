@@ -3,7 +3,11 @@
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.17903233.svg)](https://doi.org/10.5281/zenodo.17903233)
 [![CI](https://github.com/rokzitko/PulsePins/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rokzitko/PulsePins/actions/workflows/ci.yml)
 
-PulsePins is an open-hardware FPGA pulse sequencer for laboratory timing and digital control. The released DE10-Nano design provides 32 digital outputs and a 10 ns programmable time step at a 100 MHz streamer clock. Use it for triggers, gates, digital buses, and DAC or DDS control; it does not generate analog or RF waveforms directly.
+PulsePins is an open-hardware FPGA pulse sequencer for laboratory timing and digital control. **PulsePins 2026.12 runs at 125 MHz by default**, giving all 32 digital outputs on the DE10-Nano an **8 ns programmable time step**. Use it for triggers, gates and digital buses, or control an external DAC or DDS to generate analog or RF waveforms.
+
+[Download the 2026.12 SD-card image](https://github.com/rokzitko/PulsePins/releases/tag/2026.12) · [Quick start](docs/docs/quick_start.md) · [Release notes](RELEASE-2026.12.md)
+
+The same FPGA image supports [100 MHz operation](docs/docs/ppreset.md#runtime-clock-settings) for existing sequences written for 10 ns cycles. At 125 MHz, a 1 µs pulse takes 125 cycles. At 100 MHz, it takes 100.
 
 ## Start here
 
@@ -22,7 +26,7 @@ Choose the path that matches what you want to do first:
 | Item | Released DE10-Nano design |
 | ---- | ------------------------- |
 | Digital output | 32-bit bus, 3.3 V LVTTL |
-| Timing | 10 ns programmable time step at a 100 MHz streamer clock |
+| Internal timing | 125 MHz (8 ns per cycle) by default; 100 MHz (10 ns) selectable at runtime |
 | Sequence delivery | HPS-driven FIFO or memory-backed DMA transfers up to 512 MB |
 | Control | Command-line tools, C++, Python, SCPI-style TCP, and a browser interface |
 | Checks | FPGA readback encoder, CRC and FIFO diagnostics, and board self-tests |
@@ -30,7 +34,7 @@ Choose the path that matches what you want to do first:
 
 ## Documentation
 
-[User and reference manual](http://auger.ijs.si/pulsepins/site/) ([source](docs/docs/index.md))
+[User and reference manual](https://auger.ijs.si/pulsepins/site/) ([source](docs/docs/index.md))
 
 Useful contributor documents:
 

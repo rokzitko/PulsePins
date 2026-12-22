@@ -2,6 +2,8 @@
 
 These diagrams summarize the observable timing conventions of the PulsePins streamer output and trigger path. They are idealized documentation diagrams derived from the RTL behavior and existing directed streamer testbenches, not measured logic-analyzer captures.
 
+One full `streamer_clk` cycle spans **8 ns at 125 MHz** or **10 ns at 100 MHz**. For a 50% duty cycle, the low phase that generates a valid strobe lasts 4 ns or 5 ns respectively. See [clock selection](ppreset.md#runtime-clock-settings) and [RTL latency](latency.md).
+
 The main RTL references are [`streamer.sv`]({{ source_file("ip/streamer/streamer.sv") }}), [`output_fifo.sv`]({{ source_file("ip/streamer/output_fifo.sv") }}), and [`chain_trigger.sv`]({{ source_file("ip/streamer/chain_trigger.sv") }}).
 
 The WaveDrom sources live under [`docs/wavedrom/streamer/`]({{ source_file("docs/wavedrom/streamer/") }}). Regenerate the checked-in SVGs with:

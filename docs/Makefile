@@ -1,6 +1,6 @@
 ALL: site
 
-SITE ?= auger:/var/www/html/pulsepins/
+SITE ?= auger.ijs.si:/var/www/auger.ijs.si/pulsepins/
 WAVEDROM ?= wavedrom
 WAVEDROM_PATH ?= ${HOME}/.local/bin:${PATH}
 WAVEDROM_STREAMER_SRC := $(wildcard wavedrom/streamer/*.json5)

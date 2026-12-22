@@ -237,7 +237,7 @@ For the four-channel AD9959 module on PP_PMOD J3/J4,
 [`tools/spi_payload/spi_ad9959`]({{ source_file("tools/spi_payload/spi_ad9959.cc") }})
 generates a standalone text sequence for continuous 50, 75, 100 and 125 MHz
 tones on CH0–CH3. It assumes a 25 MHz DDS reference, x20 PLL, and 100 MHz
-PulsePins streamer. See the [generator README]({{ source_file("tools/spi_payload/README") }})
+PulsePins streamer. [Select 100 MHz](ppreset.md#runtime-clock-settings) before using those sequences on 2026.12. See the [generator README]({{ source_file("tools/spi_payload/README") }})
 for wiring, custom frequencies, playback with `ppplay -check`, and the distinction
 between digital readback verification and RF measurement.
 

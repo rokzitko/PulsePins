@@ -286,6 +286,8 @@ The top-level `copy_all_img` target populates `image/ext/home/root/` with:
 
 The image workflow expects an external base image and additional binary assets that are not stored in this repository.
 
+For 2026.12, the boot partition's `socfpga.rbf` and `/home/root/pulsepins.rbf` are identical. The matching `/home/root/hps_0.h` identifies the fit with `SYSID_TIMESTAMP` `1797929460` and ABI 6. The [release notes]({{ source_file("RELEASE-2026.12.md") }}) list the ZIP and bitstream checksums. A new fit will have its own timestamp and checksums.
+
 Use `IMAGE_ROOT=/path/to/image make copy_all_img` to stage into a different image tree. `IMGROOT` remains the home-root staging path and defaults to `$(IMAGE_ROOT)/ext/home/root`.
 
 ### Recommended workflows

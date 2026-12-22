@@ -2,7 +2,7 @@
 
 ## Target profile/status
 
-This chapter targets current `main`, host/FPGA ABI 6, and the released 32-bit DE10-Nano profile. Older release images may differ in available commands, options, startup output, or FPGA behavior; use documentation that matches the installed image when it is not a current-source build.
+This chapter uses PulsePins 2026.12 on the DE10-Nano (32 outputs, host/FPGA ABI 6).
 
 Status: this is a source-aligned procedure, not a claim of bench validation.
 
@@ -33,25 +33,23 @@ PulsePins uses 3.3 V LVTTL signaling. Connect the board and instrument to a comm
 
 ## Procedure
 
-1. With external drivers disconnected, put the primary streamer in a zero-valued idle state:
+With external drivers disconnected, put the primary streamer in a zero-valued idle state:
 
-   ```bash
-   ppreset -i 0x0
-   ```
+```bash
+ppreset -i 0x0
+```
 
-2. Confirm that the startup report identifies ABI version 6. Stop if the host build and FPGA image do not match.
+Confirm that the startup report identifies ABI version 6 and record `streamer_clk`. Stop if the host build and FPGA image do not match. Run the finite burst from the quick start:
 
-3. Run the same finite command used by the quick start:
+```bash
+ppfg -burst 10 -period 10ms -trig -v1 0x1 -v0 0x0 -t 0x0
+```
 
-   ```bash
-   ppfg -burst 10 -period 10ms -trig -v1 0x1 -v0 0x0 -t 0x0
-   ```
-
-4. Observe `qout[0]` until the instrument has captured all ten periods. `ppfg` returns after queueing and activating the burst, not after hardware completion, so the shell prompt is not a completion indication. Do not replace `-burst 10` with `-cont`; this chapter intentionally uses a finite sequence.
+Observe `qout[0]` until the instrument has captured all ten periods. `ppfg` can return to the shell while the burst is still playing. Keep `-burst 10` for this finite test.
 
 ## Expected result
 
-The programmed waveform contains ten 10 ms periods. During each high phase the bus value is `0x00000001`, so only `qout[0]` is high. During each low phase and after completion the bus value is `0x00000000`. The requested 50 percent duty cycle divides each period into high and low phases after conversion to streamer-clock counts.
+The programmed waveform contains ten 10 ms periods. During each high phase the bus value is `0x00000001`, so only `qout[0]` is high. During each low phase and after completion the bus value is `0x00000000`. At 50 percent duty cycle, each 5 ms phase takes 625,000 cycles at 125 MHz or 500,000 at 100 MHz. `ppfg` converts the requested period using the active streamer clock.
 
 The output drivers remain enabled after the command exits even though the final value is zero. This describes the programmed waveform and does not assert a measured edge rate, voltage, or physical timing result.
 

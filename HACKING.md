@@ -91,15 +91,16 @@ The baseline bring-up and verification flow is:
 
 1. boot the latest released pre-built image on a DE10-Nano
 2. connect over SSH
-3. run `run_all_tests`
+3. run `pptool` and check for ABI 6 and 125 MHz on `core_clk`, `int_clk`, and `streamer_clk` after a fresh 2026.12 boot
+4. run `run_all_tests`
 
 Expected result:
 
 - the command exits successfully
 - it prints a clear pass message
-- it currently takes a few minutes, roughly around 7 minutes at the default 100 MHz streaming frequency
+- allow several minutes for a full sweep
 
-That runtime should be treated as approximate; it may change as the test suite grows.
+For a fixed 100 MHz sweep or a comparison of both validated rates, follow the [runtime clock checks](docs/docs/build.md#comparing-runtime-clock-profiles). An S2F reset during testing can restore the fitted 125 MHz clocks.
 
 ## Updating a board from the current repository state
 

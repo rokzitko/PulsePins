@@ -2,7 +2,7 @@
 
 ## Target profile/status
 
-This chapter targets current `main`, host/FPGA ABI 6, and the released 32-bit DE10-Nano profile. Older release images may differ in available commands, options, startup output, or FPGA behavior; use documentation that matches the installed image when it is not a current-source build.
+This chapter uses PulsePins 2026.12 on the DE10-Nano (32 outputs, host/FPGA ABI 6).
 
 Status: this is a source-aligned procedure, not a claim of bench validation.
 
@@ -37,25 +37,25 @@ Set on-board switches SW0, SW1, and SW2 off before arming. SW1 is MISC trigger f
 
 ## Procedure
 
-1. Put SW0, SW1, and SW2 in the off position, then establish a zero idle state:
+Put SW0, SW1, and SW2 in the off position, then establish a zero idle state:
 
-   ```bash
-   ppreset -i 0x0
-   ```
+```bash
+ppreset -i 0x0
+```
 
-2. Queue and arm one delayed pulse. Pattern `0x1` with mask `0x1` selects only MISC bit 0, which is KEY0:
+Check the reported streamer frequency, then queue and arm one delayed pulse. Pattern `0x1` with mask `0x1` selects only MISC bit 0, which is KEY0:
 
-   ```bash
-   ppdelay -veryverbose -trig_misc -p 0x1 -m 0x1 -i 0x0 -delay 20ms -duration 1ms -v1 0x1 -v0 0x0 -t 0x0
-   ```
+```bash
+ppdelay -veryverbose -trig_misc -p 0x1 -m 0x1 -i 0x0 -delay 20ms -duration 1ms -v1 0x1 -v0 0x0 -t 0x0
+```
 
-3. After the command has armed the hardware, press and release KEY0 once, then wait until the instrument has observed the pulse. `ppdelay` returns after arming and provides no hardware-completion indication. The sequence is a one-shot; do not use a repeating generator for this procedure.
+After the command has armed the hardware, press and release KEY0 once, then wait until the instrument has observed the pulse. `ppdelay` returns after arming and provides no hardware-completion indication.
 
-4. If KEY0 will not be pressed, run the cleanup command immediately. The queued trigger wait has no automatic expiration, so a manual reset is required to keep the workflow bounded when it is left armed.
+If you skip the key press, run the cleanup command immediately. The trigger remains armed until you press KEY0 or reset the hardware.
 
 ## Expected result
 
-After KEY0 satisfies trigger bit 0, the sequence schedules `0x00000000` for the programmed delay, `0x00000001` for the programmed pulse duration, then `0x00000000`, with final value `0x00000000`. Bits `qout[31:1]` remain low.
+After KEY0 satisfies trigger bit 0, the sequence schedules `0x00000000` for the programmed delay, `0x00000001` for the programmed pulse duration, then `0x00000000`, with final value `0x00000000`. At 125 MHz the 20 ms delay spans 2,500,000 cycles and the 1 ms pulse spans 125,000 cycles. Bits `qout[31:1]` remain low.
 
 The `-delay 20ms` setting is the programmed streamer delay after the trigger condition is accepted. It is not a statement that measured KEY0-to-pin latency is exactly 20 ms. Physical latency can also include button behavior, input synchronization, trigger-combiner and streamer pipelines, output buffering, cabling, and instrument thresholding. Measure both relevant physical nodes if end-to-end latency matters.
 

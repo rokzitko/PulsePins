@@ -9,6 +9,8 @@ Successful completion is reported by printing the message ``SUCCESS``.
 
 The hardware tests enable output drivers and exercise nonzero 3.3 V patterns. Disconnect external circuits from driven PulsePins signals, or verify that they can safely accept those patterns, before starting a sweep.
 
+Run `pptool` first and record the bitstream timestamp, ABI and measured clocks. On the 2026.12 image, expect ABI 6 and about **125 MHz** on `core_clk`, `int_clk` and `streamer_clk` after boot. An S2F reset during the sweep can restore those clocks. For a sweep held at 100 MHz or a comparison of both validated rates, use the [runtime clock procedure](build.md#comparing-runtime-clock-profiles).
+
 One can run the tests continuously using [`run_all_tests_forever`]({{ source_file("tests/run_all_tests_forever") }}) to perform intensive
 stress testing. Current-source builds collect logs under `/var/volatile/pulsepins-test-logs` for inspection:
 `report` records the `pptest` version, bitstream timestamp, and successful-run timestamps, while

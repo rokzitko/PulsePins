@@ -2,7 +2,7 @@
 
 ## Target profile/status
 
-This chapter targets current `main`, host/FPGA ABI 6, and the released 32-bit DE10-Nano profile. Older release images may differ in available commands, options, startup output, export formats, or FPGA behavior; use documentation that matches the installed image when it is not a current-source build.
+This chapter uses PulsePins 2026.12 on the DE10-Nano (32 outputs, host/FPGA ABI 6).
 
 Status: this is a source-aligned procedure, not a claim of bench validation.
 
@@ -35,48 +35,50 @@ The capture command uses `-oe 1`, and the generator also enables the physical ou
 
 ## Procedure
 
-1. Before starting either terminal workflow, reset to an explicit zero idle state:
+### Terminal 1: start capture
 
-   ```bash
-   ppreset -i 0x0
-   ```
+Reset to an explicit zero idle state and record the streamer frequency:
 
-2. In terminal 1, run `ppread` in the foreground. The one-second idle timeout ends capture after data stops, while the 30-second hard timeout bounds the entire attempt:
+```bash
+ppreset -i 0x0
+```
 
-   ```bash
-   ppread -veryverbose -oe 1 -timeout 1 -hard-timeout 30s \
-     -save-text capture.seq -save-vcd capture.vcd \
-     -save-binary capture.ppbin
-   ```
+Run `ppread` in the foreground. The one-second idle timeout ends capture after data stops, while the 30-second hard timeout bounds the entire attempt:
 
-3. Keep terminal 1 in the foreground and wait for its initial `Readback status:` line. Do not append `&`, do not insert a guessed `sleep`, and do not start the generator before this status appears.
+```bash
+ppread -veryverbose -oe 1 -timeout 1 -hard-timeout 30s \
+  -save-text capture.seq -save-vcd capture.vcd \
+  -save-binary capture.ppbin
+```
 
-4. In terminal 2, run the finite generator:
+**Wait for the initial `Readback status:` line** before starting the generator. Keep `ppread` in the foreground.
 
-   ```bash
-   ppfg -burst 10 -period 10ms -trig -v1 0x1 -v0 0x0 -t 0x0
-   ```
+### Terminal 2: generate the burst
 
-5. Return to terminal 1. It should finish after the post-data idle timeout and report the three saved files. This generated sequence ends by dropping validity, which flushes its final active readback run. The hard timeout remains the finite fallback if no data arrives, but a hard timeout by itself does not flush an in-progress constant run.
+```bash
+ppfg -burst 10 -period 10ms -trig -v1 0x1 -v0 0x0 -t 0x0
+```
 
-6. Treat the text capture as the canonical artifact for this chapter and inspect it directly:
+### Terminal 1: inspect and replay
 
-   ```bash
-   cat capture.seq
-   ```
+`ppread` should finish after the post-data idle timeout and report the three saved files. At the end of the burst, `qout_valid` drops and flushes the last active run. A hard timeout alone cannot flush an in-progress constant run. Inspect the text capture:
 
-7. Replay those qualified runs with forced triggering and an explicit final zero value:
+```bash
+cat capture.seq
+```
 
-   ```bash
-   ppplay -force -file capture.seq -format text -t 0x0
-   ```
+Replay those qualified runs with forced triggering and an explicit final zero value:
 
-8. The other captures can also be replayed as finite waveforms when needed:
+```bash
+ppplay -force -file capture.seq -format text -t 0x0
+```
 
-   ```bash
-   ppplay -force -file capture.vcd -format vcd -t 0x0
-   ppplay -force -file capture.ppbin -format binary -t 0x0
-   ```
+To replay the other captures, use:
+
+```bash
+ppplay -force -file capture.vcd -format vcd -t 0x0
+ppplay -force -file capture.ppbin -format binary -t 0x0
+```
 
 ## Expected result
 
@@ -84,7 +86,7 @@ The source command programs ten 10 ms periods that alternate bus values `0x00000
 
 Readback records samples only while `qout_valid` is high, not the author's original control flow. It therefore does not reconstruct the `ppfg` trigger element, replay-preprocessor structure, forced-trigger request, no-strobe states, or elapsed invalid gaps. The binary file is a field-preserving current-build snapshot of the captured `Sequence`, but that captured sequence already consists only of normalized qualified runs rather than the source program.
 
-The VCD exporter uses `$timescale 10ns`. A VCD tick represents physical 10 ns only when the capture used a 100 MHz streamer clock. At another clock frequency, the VCD scale is a file interpretation default, not a measured physical-time calibration.
+`ppread` writes one VCD tick per qualified sample with `$timescale 10ns`. Leave `ppplay` at its default `-scale 10` to preserve those counts at either rate. At 125 MHz a run of 125 samples lasts 1 µs on the pins, although a VCD viewer shows 1.25 µs. At 100 MHz the file scale matches the sample period. For externally timed VCD files, see [VCD import](../ppplay.md#vcd-specific-options).
 
 ## Cleanup
 

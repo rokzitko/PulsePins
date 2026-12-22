@@ -2,14 +2,12 @@
 
 This is the shortest path from a released SD-card image to a validated DE10-Nano and a first digital output.
 
-**Version note:** this manual follows the current source tree and can be newer than the latest published binary image. Check the selected release notes for its included commands. If a documented command is missing, use documentation from that release or deploy a matching current-source build.
-
-The example-led [User manual](examples.md) targets current `main` and host/FPGA ABI 6. Follow those chapters only with a matching host build and FPGA image.
+**Upgrading from 2026.06:** the default internal clock changes from 100 MHz to **125 MHz**. Each output cycle now lasts **8 ns**. If your sequences depend on 10 ns cycles, [select 100 MHz](ppreset.md#runtime-clock-settings) before playing them. Keep the 2026.12 FPGA image and host tools together. Both releases report ABI 6.
 
 ## What you need
 
 * a DE10-Nano with its power supply
-* a microSD card and card reader
+* a microSD card (8 GB or larger) and card reader
 * Ethernet access, or a USB mini cable for the UART console
 * optionally, an oscilloscope or logic analyzer for observing the first output
 
@@ -17,9 +15,14 @@ No shield or external wiring is required for the baseline self-test.
 
 ## 1. Download and flash the image
 
-Download the latest binary SD-card image from the [PulsePins releases page](https://github.com/rokzitko/PulsePins/releases).
+Download `pulsepins_2026_12.zip` from the [2026.12 release](https://github.com/rokzitko/PulsePins/releases/tag/2026.12). Compare its SHA-256 with the value on the release page, then extract `pulsepins.img`. On Linux:
 
-Write the image to the microSD card with a tool such as BalenaEtcher, Raspberry Pi Imager, or Rufus. Insert the card into the DE10-Nano before applying power.
+```bash
+sha256sum pulsepins_2026_12.zip
+unzip pulsepins_2026_12.zip
+```
+
+Back up the card first. Writing `pulsepins.img` replaces its contents. Use a tool such as BalenaEtcher, Raspberry Pi Imager, or Rufus, then insert the card into the DE10-Nano before applying power.
 
 ## 2. Boot and find the board
 
@@ -52,13 +55,21 @@ You can also install your public SSH key with `ssh-copy-id root@BOARD_IP` from y
 
 Disconnect external circuits from the PulsePins output, valid, and strobe pins, or first verify that they can safely accept generated 3.3 V patterns. The self-tests enable the output drivers and exercise nonzero values even though they do not require external loopback wiring.
 
-On the board, run:
+On the board, check the installed version and measured clocks:
+
+```bash
+pptool
+```
+
+On a fresh 2026.12 boot, expect version `2026.12`, ABI `6`, and `freq_meter:` readings near **125 MHz** for `core_clk`, `int_clk`, and `streamer_clk`. An unused `ext_clk` can read zero. If the readings differ, check the [clock settings](ppreset.md#runtime-clock-settings) before generating pulses.
+
+Run the self-tests:
 
 ```bash
 run_all_tests
 ```
 
-The command should exit successfully and print `SUCCESS`. At the default 100 MHz streamer clock, a full run currently takes about seven minutes. It uses the FPGA readback path for internal comparison.
+The command uses the FPGA readback path for internal comparison. Allow several minutes for a full run. It should exit successfully and print `SUCCESS`.
 
 If the check fails, keep the complete output and continue with [Testing procedures](testing.md).
 

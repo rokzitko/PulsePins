@@ -99,10 +99,24 @@ tools/spi_payload/spi_ad9959 /tmp/ad9959.seq
 scp /tmp/ad9959.seq root@BOARD_IP:ad9959.seq
 ```
 
-On the board, confirm the reported streamer clock is 100 MHz, then play once:
+The AD9959 sequences, sweeps and SPI rate measurements below use a 100 MHz
+PulsePins streamer. The 2026.12 image boots at 125 MHz. With the DDS powered
+and playback stopped, select the internal source, then lower the streamer
+clock before the core clock:
 
 ```sh
+unset PP_CORE_PLL PP_INT_PLL PP_RESET_FPGA PP_INT_CLK PP_EXT_CLK PP_CLK
 ./ppreset -i 0x2 -int_clk
+./pptool -int_pll 100M
+./pptool -core_pll 100M
+./pptool
+```
+
+Verify that `core_clk`, `int_clk` and `streamer_clk` all read 100 MHz.
+Repeat the clock setup after resets, including `ppreset`, before playing
+these files or running a sweep. To play once:
+
+```sh
 ./ppplay -file ad9959.seq -format text -i 0x2 -force -check -hard-timeout 5s
 ```
 
