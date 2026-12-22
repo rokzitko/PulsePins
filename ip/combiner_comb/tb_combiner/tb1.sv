@@ -24,7 +24,7 @@ initial begin
   #1 reset <= 0;
 end
 
-localparam WIDTH = 32;
+localparam WIDTH = `PP_DATA_WIDTH;
 logic [WIDTH-1:0] in1;
 logic [WIDTH-1:0] in2;
 logic [WIDTH-1:0] in3;
@@ -107,7 +107,7 @@ initial begin
   #1;
   force dut.cfg = dut.XNOR;
   #0;
-  assert(o == 'hffffffdd) else $fatal;
+  assert(o == ~WIDTH'('h22)) else $fatal;
 
   #1;
   force dut.cfg = dut.MAJ;
@@ -150,7 +150,7 @@ initial begin
   in4 <= 32'h11223344;
   force dut.cfg = dut.BLOCK8;
   #1;
-  assert(o == 32'h44dd8844) else $fatal;
+  assert(o == WIDTH'(32'h44dd8844)) else $fatal;
 
   #1;
   in1 <= 32'h11223344;
@@ -159,7 +159,7 @@ initial begin
   in4 <= 32'h11223344;
   force dut.cfg = dut.BLOCK16;
   #1;
-  assert(o == 32'h77883344) else $fatal;
+  assert(o == WIDTH'(64'h3344ccdd77883344)) else $fatal;
   checker_done = 1;
 end
 

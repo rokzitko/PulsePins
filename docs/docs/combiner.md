@@ -40,10 +40,12 @@ The output combiner modes are:
 | `AND` / `OR` / `XOR` / `XNOR` | bitwise logical combination |
 | `MAJ` | per-bit majority vote across inputs |
 | `BLOCK8` | concatenate 8-bit slices from all four inputs |
-| `BLOCK16` | concatenate 16-bit slices from inputs 1 and 2 |
+| `BLOCK16` | concatenate the low 16-bit slices of inputs 1 through 4 |
 | `SUM12` | arithmetic sum of inputs 1 and 2 |
 | `SUM1234` | arithmetic sum of all four inputs |
 | `DIFF12` | arithmetic difference of inputs 1 and 2 |
+
+Block modes start with input 1 in the least significant bits. The result is truncated or zero-extended to the configured data width. At 48 bits `BLOCK16` uses inputs 1–3. Arithmetic wraps modulo `2^DATA_WIDTH`.
 
 Both inputs and outputs are registered in [`ip/combiner/combiner.sv`]({{ source_file("ip/combiner/combiner.sv") }}), so the datapath is intentionally not purely combinational.
 
@@ -75,6 +77,7 @@ The Avalon address groups used by the RTL are:
 | `C_VALUE*` | forced-value storage or live-port readback |
 
 The configuration register carries both the selected mode and a set of force/readback control bits.
+For 48- and 64-bit samples, the output combiner adds a [high register bank](details.md#streamer-control-registers) for `C_INV*`, `C_MASK*` and `C_VALUE*`.
 
 The most important config-bit groups are:
 
@@ -147,6 +150,8 @@ Its inputs are used as logical trigger groups rather than full-width waveform bu
 * internal trigger signals
 * external trigger inputs
 * miscellaneous trigger sources
+
+The [48-bit DE10-Nano](de10_nano_reference.md#48-bit-output-map) has four physical external trigger inputs, no AUX inputs and eight logical trigger bits. The combiner treats absent inputs as high for AND and low for OR or XOR, unless software explicitly forces a value.
 
 [`c++/trigger.hh`]({{ source_file("c++/trigger.hh") }}) maps command-line switches such as:
 

@@ -35,7 +35,11 @@ cycles. The Avalon read latency and register map are unchanged.
 - Avalon-ST output carrying encoded `{control=0, counter, data}` elements
 - Avalon-MM control/status registers for reset, active-mode status, pulse count, FIFO-empty state, overflow, and CRC32
 
-The wrapper also maintains a pulse counter and CRC in the sampled-input domain so software can compare the observed stream against the transmitted reference.
+The wrapper maintains a pulse counter and CRC in the sampled-input domain.
+Each valid sample contributes `PP_DATA_WIDTH/8` bytes, low byte first.
+The Avalon-ST interface zero-extends the sample to one or two 32-bit words,
+high word first, following the 32-bit control and count. The CRC excludes
+this padding.
 
 ## Reading order for maintainers
 

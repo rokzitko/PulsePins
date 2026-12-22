@@ -9,6 +9,7 @@ This page describes the current source-tree command set. Older released images m
 | Goal | Start with | Why |
 | ---- | ---------- | --- |
 | Set up and validate a released board | [Quick start](quick_start.md) | linear image, access, self-test, and first-output procedure |
+| Check the running FPGA width and ABI | [`ppinfo`](ppinfo.md) | read-only comparison with the installed software, even during playback |
 | Generate a periodic signal, PWM, or finite burst | [`ppfg`](ppfg.md) | direct frequency, period, duty-cycle, and burst controls |
 | Emit a pulse after a trigger and delay | [`ppdelay`](ppdelay.md) | one-shot delay-generator workflow |
 | Run the smallest live output smoke test | [`pphelloworld`](pphelloworld.md) | immediate repeating output without a sequence file |

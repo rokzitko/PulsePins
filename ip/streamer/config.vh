@@ -19,7 +19,11 @@ parameter int WIDTH_AVS = 32; // Avalon MM interface data-width
 // Blocks of {control, counter, data}
 parameter int WIDTH_CONTROL = 32;
 parameter int WIDTH_COUNTER = 32;
-parameter int WIDTH_DATA = 32;
+`ifndef PP_DATA_WIDTH
+`define PP_DATA_WIDTH 32
+`endif
+parameter int WIDTH_DATA = `PP_DATA_WIDTH;
+parameter int WIDTH_TRANSPORT = WIDTH_CONTROL+WIDTH_COUNTER+32*((WIDTH_DATA+31)/32);
 parameter int WIDTH_DATACTRL = WIDTH_DATA+WIDTH_CONTROL;
 parameter int WIDTH_TOTAL = WIDTH_DATA+WIDTH_COUNTER+WIDTH_CONTROL;
 
@@ -100,7 +104,9 @@ typedef enum logic [4:0] {
   IF_CTRL       = 5'b00000,
   INIT_VAL      = 5'b00100,
   QOUT_OVERRIDE = 5'b00110,
-  GATING_W      = 5'b00111
+  GATING_W      = 5'b00111,
+  INIT_VAL_H    = 5'd20,
+  OVERRIDE_H    = 5'd21
 } st_if_w_t;
 
 // Avalon-MM read registers implemented by `st_interface.sv`.
@@ -124,7 +130,9 @@ typedef enum logic [4:0] {
   ST_OUTF_IN_L  = 5'b10000,
   ST_OUTF_IN_H  = 5'b10001,
   ST_OUTF_OUT_L = 5'b10010,
-  ST_OUTF_OUT_H = 5'b10011
+  ST_OUTF_OUT_H = 5'b10011,
+  QOUT_H        = 5'd20,
+  QOUT_RAW_H    = 5'd21
 } st_if_r_t;
 
 `endif

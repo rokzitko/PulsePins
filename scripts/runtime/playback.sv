@@ -4,7 +4,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 `include "config.vh"
-`define WIDTH_DATA 32
+`define WIDTH_DATA `PP_DATA_WIDTH
 `define WIDTH_TRIGGER 8
 module playback #(parameter int MHz = 100);
   localparam realtime HALF = 500.0 / MHz;
@@ -61,7 +61,7 @@ module playback #(parameter int MHz = 100);
   endtask
 
   localparam int BASE = 'h1000000, PREFIX = 128, PASSES = 1024, N = PREFIX + 8*PASSES;
-  logic [31:0] memory [0:511];
+  logic [31:0] memory [0:4*(PREFIX+12)-1];
   int words, received, bursts, stalls;
   initial begin
     ram_awready = 0; ram_wready = 0; ram_bvalid = 0; ram_bid = 0; ram_bresp = 0;
@@ -96,38 +96,49 @@ module playback #(parameter int MHz = 100);
   end
 
   // In the long test channel 1 is DMA-fed, the other three use PIO.
-  task automatic record_word(input int channel, control, count, value, input bit dma = 0);
+  typedef logic [WIDTH_DATA-1:0] sample_t;
+  task automatic record_word(input int channel, control, count, input sample_t value, input bit dma = 0);
     if (dma) begin
       memory[words++] = control;
       memory[words++] = count;
+      if (WIDTH_DATA > 32) memory[words++] = 64'(value) >> 32;
       memory[words++] = value;
     end else begin
       write32('h4000 + channel*256, control);
       write32('h4000 + channel*256, count);
+      if (WIDTH_DATA > 32) write32('h4000 + channel*256, 64'(value) >> 32);
       write32('h4000 + channel*256, value);
     end
   endtask
 
-  logic [31:0] expected [4][N], crc [4];
-  function automatic logic [31:0] update_crc(input logic [31:0] state, value);
-    state ^= value;
-    repeat (32) state = (state >> 1) ^ (state[0] ? 32'hedb88320 : 0);
+  sample_t expected [4][N];
+  logic [31:0] crc [4];
+  function automatic logic [31:0] update_crc(input logic [31:0] state, input sample_t value);
+    for (int i = 0; i < WIDTH_DATA; i++)
+      state = (state >> 1) ^ ((state[0] ^ value[i]) ? 32'hedb88320 : 0);
     return state;
   endfunction
 
   task automatic prepare(input int k);
-    int data[8], control[8];
+    sample_t data[8];
+    int control[8];
     reference_reset(0);
     record_word(k, 3, 0, 'hff5a, k == 0); // final trigger condition
     record_word(k, 'h100, 1, 'hdeadbeef, k == 0); // discard
     for (int i = 0; i < PREFIX; i++) begin
-      int value;
-      value = 32'h45670000 + k*251 + i;
+      sample_t value;
+      value = sample_t'(64'h89abcdef45670000 + k*251 + i);
       record_word(k, 0, 1, value, k == 0);
       reference_run(0, 1, value);
     end
-    data = '{32'h135799ab + k, k+1, 2, 0, 32'h537abc19 + k, 0, 32'h006f598d, 32'hcdf76321};
-    control = '{0, 'h90, 'ha0, 'h20000, 'h30, 'h40, 'h10, 'h50};
+    data[0] = 32'h135799ab + k; control[0] = 0;
+    data[1] = k+1;              control[1] = 'h90;
+    data[2] = 2;                control[2] = 'ha0;
+    data[3] = 0;                control[3] = 'h20000;
+    data[4] = 32'h537abc19 + k; control[4] = 'h30;
+    data[5] = 0;                control[5] = 'h40;
+    data[6] = 32'h006f598d;     control[6] = 'h10;
+    data[7] = 32'hcdf76321;     control[7] = 'h50;
     for (int i = 0; i < 8; i++)
       record_word(k, 'h300 | (i << 10) | control[i], 1, data[i], k == 0);
     record_word(k, 'h8100, PASSES, 8, k == 0);
@@ -137,7 +148,7 @@ module playback #(parameter int MHz = 100);
     if (reference_count != N) $fatal(1, "Bad reference length");
     crc[k] = '1;
     for (int i = 0; i < N; i++) begin
-      expected[k][i] = reference_words[i][31:0];
+      expected[k][i] = reference_words[i][WIDTH_DATA-1:0];
       crc[k] = update_crc(crc[k], expected[k][i]);
     end
     if (k == 0) begin
@@ -149,14 +160,14 @@ module playback #(parameter int MHz = 100);
     end
   endtask
 
-  wire [3:0][31:0] pins = {streamer4_qout, streamer3_qout, streamer2_qout, streamer1_qout};
+  wire [3:0][WIDTH_DATA-1:0] pins = {streamer4_qout, streamer3_qout, streamer2_qout, streamer1_qout};
   wire [3:0] valid = {streamer4_qout_valid, streamer3_qout_valid, streamer2_qout_valid, streamer1_qout_valid};
   wire [3:0] strobe = {streamer4_qout_strobe, streamer3_qout_strobe, streamer2_qout_strobe, streamer1_qout_strobe};
   wire [3:0] enables = {streamer4_strobe_enable, streamer3_strobe_enable, streamer2_strobe_enable, streamer1_strobe_enable};
   wire [3:0] errors = {streamer4_buffer_error, streamer3_buffer_error, streamer2_buffer_error, streamer1_buffer_error};
   int trace, scenario, tick;
   bit tracking;
-  logic [31:0] sum1, sum2;
+  sample_t sum1, sum2;
   logic v1, v2;
 
   // The trace starts at activation, including the cycle before the first
@@ -168,10 +179,10 @@ module playback #(parameter int MHz = 100);
       tick = 0;
     end
     if (tracking) begin
-      if ($isunknown({pins, valid, strobe, enables, errors, streamer_activated_vec, streamer_done_vec,
-                      streamer_armed_vec, streamer_qout, streamer_qout_valid, streamer_qout_strobe,
-                      streamer_strobe_enable, streamer_buffer_error, streamer_done,
-                      streamer_trigger_activated, streamer_trigger_armed}))
+      if (^{pins, valid, strobe, enables, errors, streamer_activated_vec, streamer_done_vec,
+            streamer_armed_vec, streamer_qout, streamer_qout_valid, streamer_qout_strobe,
+            streamer_strobe_enable, streamer_buffer_error, streamer_done,
+            streamer_trigger_activated, streamer_trigger_armed} === 1'bx)
         $fatal(1, "Unknown output at tick %0d", tick);
       $fdisplay(trace, "%0d %0d %h %h %h %h %h %h %h %h %h %b", scenario, tick, pins, valid, strobe,
                 enables, errors, streamer_activated_vec, streamer_armed_vec, streamer_done_vec,
@@ -188,7 +199,7 @@ module playback #(parameter int MHz = 100);
         for (int k = 0; k < 4; k++) begin
           if (valid[k] && pins[k] !== expected[k][tick-1])
             $fatal(1, "Channel %0d tick %0d expected %h got %h", k+1, tick, expected[k][tick-1], pins[k]);
-          if (tick > N && pins[k] !== 'hface0000 + k) $fatal(1, "Wrong final value");
+          if (tick > N && pins[k] !== sample_t'('hface0000 + k)) $fatal(1, "Wrong final value");
         end
       end
       tick++;
@@ -223,7 +234,7 @@ module playback #(parameter int MHz = 100);
     for (int k = 0; k < 4; k++) begin
       write32('h601c + k*256, 3); // external gate
       record_word(k, 0, 24, 32'h12340000 + k);
-      record_word(k, 8, 1, 32'h23450000 + k); // update without strobe
+      record_word(k, 8, 1, 32'h23450000 + k + (WIDTH_DATA < 32 ? 16'h1000 : 0)); // update without strobe
       record_word(k, 'h10000, 1, 0); // wait for another trigger
       record_word(k, 0, 3, 32'h34560000 + k);
       record_word(k, 4, 1, 32'h45670000 + k);
@@ -238,7 +249,7 @@ module playback #(parameter int MHz = 100);
     repeat (6) @(negedge streamer_clk);
     if (valid !== 0 || streamer_activated_vec !== 15) $fatal(1, "Gate did not pause playback");
     gate = 1;
-    wait (pins[0] == 32'h23450000);
+    wait (pins[0] == sample_t'(32'h23450000 + (WIDTH_DATA < 32 ? 16'h1000 : 0)));
     @(negedge streamer_clk);
     if (valid !== 0 || enables !== 15) $fatal(1, "Unstrobed output mismatch");
     repeat (8) @(negedge streamer_clk);
@@ -247,10 +258,10 @@ module playback #(parameter int MHz = 100);
     wait (valid == 15);
     repeat (3) begin
       @(negedge streamer_clk);
-      if (valid !== 15 || pins[0] !== 32'h34560000) $fatal(1, "Retrigger payload mismatch");
+      if (valid !== 15 || pins[0] !== sample_t'(32'h34560000)) $fatal(1, "Retrigger payload mismatch");
     end
     repeat (6) @(negedge streamer_clk);
-    if (!streamer_done || errors || pins[0] !== 32'h45670000) $fatal(1, "Retrigger did not terminate");
+    if (!streamer_done || errors || pins[0] !== sample_t'(32'h45670000)) $fatal(1, "Retrigger did not terminate");
     $display("CHECK gate, no-strobe, retrigger and termination");
     restart();
     for (int k = 0; k < 4; k++) begin
@@ -267,7 +278,8 @@ module playback #(parameter int MHz = 100);
     $display("CHECK both underrun policies");
   endtask
 
-  task automatic check_order;
+  // Called once; keep the two detached observers in a static task for Icarus.
+  task static check_order;
     bit ack, overtaken;
     int start;
     restart();
@@ -329,7 +341,7 @@ module playback #(parameter int MHz = 100);
     repeat (50) @(negedge clk);
     for (int k = 0; k < 4; k++) begin
       check32('h6000 + k*256, 2);
-      check32('h6010 + k*256, 'hface0000 + k);
+      check32('h6010 + k*256, sample_t'('hface0000 + k));
       check32('h6018 + k*256, ~crc[k]);
       check32('h6048 + k*256, N+1);
     end

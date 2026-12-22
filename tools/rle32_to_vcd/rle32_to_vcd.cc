@@ -1,9 +1,9 @@
 // rle32_to_vcd.cpp
 //
-// Generate a VCD from a run-length encoded 32-bit bus.
+// Generate a VCD from a run-length encoded PulsePins bus.
 //
 // Input (stdin): lines of "<value> <runlen>"
-//   - <value>  : 32-bit value in hex (e.g. 0xDEADBEEF) or decimal
+//   - <value>  : DATA_WIDTH-bit value in hex (e.g. 0xDEADBEEF) or decimal
 //   - <runlen> : number of samples the value is held (uint64)
 // Blank lines and lines starting with '#' are ignored.
 //
@@ -31,6 +31,8 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <bitset>
+#include "../../c++/data_width.hh"
 
 static std::string now_as_string()
 {
@@ -64,21 +66,12 @@ static bool parse_u64(const std::string& token, uint64_t& out)
     return true;
 }
 
-static bool parse_u32(const std::string& token, uint32_t& out)
+static bool parse_sample(const std::string& token, value_t& out)
 {
     uint64_t tmp = 0;
-    if (!parse_u64(token, tmp)) return false;
-    out = static_cast<uint32_t>(tmp & 0xFFFFFFFFu);
+    if (!parse_u64(token, tmp) || token.front() == '-' || tmp > DATA_MASK) return false;
+    out = static_cast<value_t>(tmp);
     return true;
-}
-
-static std::string bin32(uint32_t v)
-{
-    std::string s(32, '0');
-    for (int i = 31; i >= 0; --i) {
-        s[31 - i] = ((v >> i) & 1u) ? '1' : '0';
-    }
-    return s;
 }
 
 int main(int argc, char** argv)
@@ -107,20 +100,20 @@ int main(int argc, char** argv)
 
     // VCD identifier for the bus. Any short printable token is ok; keep it simple.
     const std::string id = "b"; // VCD "symbol" (identifier)
-    const std::string bus_name = "bus32";
+    const std::string bus_name = "bus" + std::to_string(WIDTH_DATA);
 
     // Header
     out << "$date\n  " << now_as_string() << "\n$end\n";
     out << "$version\n  rle32_to_vcd.cpp\n$end\n";
     out << "$timescale " << timescale << " $end\n";
     out << "$scope module top $end\n";
-    out << "$var wire 32 " << id << " " << bus_name << " $end\n";
+    out << "$var wire " << WIDTH_DATA << " " << id << " " << bus_name << " $end\n";
     out << "$upscope $end\n";
     out << "$enddefinitions $end\n\n";
 
     // Read first valid run to initialize.
     bool have_any = false;
-    uint32_t cur_val = 0;
+    value_t cur_val = 0;
     uint64_t cur_run = 0;
 
     std::string line;
@@ -132,9 +125,9 @@ int main(int argc, char** argv)
         std::string vtok, rtok;
         if (!(is >> vtok >> rtok)) continue;
 
-        uint32_t v = 0;
+        value_t v = 0;
         uint64_t r = 0;
-        if (!parse_u32(vtok, v) || !parse_u64(rtok, r)) {
+        if (!parse_sample(vtok, v) || !parse_u64(rtok, r)) {
             std::cerr << "Parse error in line: " << line << "\n";
             return 2;
         }
@@ -154,7 +147,7 @@ int main(int argc, char** argv)
     // Initial value at t=0
     uint64_t t = 0;
     out << "#0\n";
-    out << "b" << bin32(cur_val) << " " << id << "\n";
+    out << "b" << std::bitset<WIDTH_DATA>(cur_val) << " " << id << "\n";
 
     // Advance through remaining runs
     t += cur_run * dt;
@@ -167,9 +160,9 @@ int main(int argc, char** argv)
         std::string vtok, rtok;
         if (!(is >> vtok >> rtok)) continue;
 
-        uint32_t v = 0;
+        value_t v = 0;
         uint64_t r = 0;
-        if (!parse_u32(vtok, v) || !parse_u64(rtok, r)) {
+        if (!parse_sample(vtok, v) || !parse_u64(rtok, r)) {
             std::cerr << "Parse error in line: " << line << "\n";
             return 2;
         }
@@ -177,7 +170,7 @@ int main(int argc, char** argv)
 
         // Start of next run: emit new value at the boundary time.
         out << "#" << t << "\n";
-        out << "b" << bin32(v) << " " << id << "\n";
+        out << "b" << std::bitset<WIDTH_DATA>(v) << " " << id << "\n";
 
         // Hold for r samples.
         t += r * dt;

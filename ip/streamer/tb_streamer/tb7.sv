@@ -98,13 +98,13 @@ initial begin
   gate_enable <= 0;
 
   #10;
-  input_data <= { 32'h0, 32'h3, 32'h00000011 }; // 3 cycles of 0x11
+  input_data <= { 32'h0, 32'h3, WIDTH_DATA'('h11) }; // 3 cycles of 0x11
   input_valid <= 1;
   #1;
-  input_data <= { 32'h0, 32'h2, 32'h00000022 }; // 2 cycles of 0x22
+  input_data <= { 32'h0, 32'h2, WIDTH_DATA'('h22) }; // 2 cycles of 0x22
   input_valid <= 1;
   #1;
-  input_data <= { 32'h4, 32'h1, 32'h00000033 }; // final qout = 0x33
+  input_data <= { 32'h4, 32'h1, WIDTH_DATA'('h33) }; // final qout = 0x33
   input_valid <= 1;
   #1;
   input_valid <= 0;
@@ -180,7 +180,9 @@ initial begin
   $display("SUCCESS");
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
+`ifndef IVERILOG
   $set_coverage_db_name("run_st_7.ucdb");
+`endif
   $finish;
 end
 

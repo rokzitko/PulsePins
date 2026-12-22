@@ -3,5 +3,6 @@
 set -e
 source "$(dirname "$0")/../defs.sh"
 
-# Max size that still fits the input FIFO buffers
-pptest 8 -c 120000 -v 629 -check -dump-converted
+# SMALL_BUFFERS has 64 and 256 entries after the 1024-word Avalon FIFO.
+runs=$(python3 -c 'import pp; print(1024 // pp.WORDS_TOTAL + 64 + 256 - 2 * pp.almost_shift)')
+pptest 8 -c 120000 -v "$runs" -check -dump-converted

@@ -162,17 +162,21 @@ class mm
    int fd;
    std::uintptr_t virtual_base;
  public:
+   enum class Access { read_write, read_only };
+
    mm(std::uintptr_t _base,
       std::uintptr_t _span,
-      [[maybe_unused]] std::string name = ""s
+      [[maybe_unused]] std::string name = ""s,
+      Access access = Access::read_write
      ) :
      base(_base),
      span(checked_span(_span)),
      mask(span-1)
    {
-     if ((fd = open("/dev/mem", (O_RDWR | O_SYNC))) == -1)
+     const bool read_only = access == Access::read_only;
+     if ((fd = open("/dev/mem", (read_only ? O_RDONLY : O_RDWR) | O_SYNC)) == -1)
        throw std::system_error(errno, std::generic_category(), "open(/dev/mem) failed");
-     auto res = mmap(NULL, span, PROT_READ | PROT_WRITE, MAP_SHARED, fd, base);
+     auto res = mmap(NULL, span, read_only ? PROT_READ : PROT_READ | PROT_WRITE, MAP_SHARED, fd, base);
      if (res == MAP_FAILED) {
        const int mmap_errno = errno;
        close(fd);

@@ -21,4 +21,6 @@ Streamer playback completion waits have an internal timeout. The wait ends on cl
 
 Readback timeouts that happen during `-check` set both `RC_TIMEOUT` and `RC_ERROR_CHECK`.
 
-The `pptool` family supports `-ignore-errors`, which resets a non-zero return code to `RC_OK` after printing a warning. Use this only when the caller intentionally wants to treat hardware/test failures as a successful process exit.
+[ppinfo](ppinfo.md) returns `RC_ERROR_CHECK` (4) for a system ID or ABI mismatch. It rejects `-ignore-errors`.
+
+Commands using the shared `pptool` startup path support `-ignore-errors`, which resets a non-zero return code to `RC_OK` after printing a warning. Use this only when the caller intentionally wants to treat hardware/test failures as a successful process exit.

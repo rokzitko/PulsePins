@@ -14,7 +14,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from check_readback import waveform_crc32
+from check_readback import DATA_WIDTH, waveform_crc32
 from sequence_compact import compact_runs
 from sweep1 import PulsePins, run_command
 from sweep2 import FixedSpanSiglent
@@ -188,7 +188,7 @@ class Board(PulsePins):
     def build(self, output):
         source = shlex.quote(f"{self.directory}/sequence_dma.cc")
         binary = shlex.quote(f"{self.directory}/sequence_dma")
-        command = (f"g++ -std=c++17 -O2 -pthread -DTIDBITNR=35 -Dsoc_cv_av "
+        command = (f"g++ -std=c++17 -O2 -pthread -DTIDBITNR=35 -Dsoc_cv_av -DPP_DATA_WIDTH={DATA_WIDTH} "
                    f"-I/home/root/c++ -I/home/root/c++/include "
                    f"-I/home/root/c++/third_party/hwlib/include "
                    f"-I/home/root/c++/third_party/hwlib/include/soc_cv_av "

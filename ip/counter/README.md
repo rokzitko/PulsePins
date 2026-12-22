@@ -55,7 +55,9 @@ The standalone correlation modules are parameterized, but changing the integrate
 
 ## Channel selection model
 
-The wrapper exposes three channel selectors:
+The wrapper exposes three channel selectors. Each accepts bit indices
+from zero through `width_data - 1`, including the highest bit of a 48- or
+64-bit data bus. Result register widths are independent of this setting.
 
 - `sel0` - primary single-bit observation channel used by most instruments
 - `sel1`, `sel2` - secondary channel pair used by two-input measurements and timing capture

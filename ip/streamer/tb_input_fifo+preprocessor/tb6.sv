@@ -76,17 +76,17 @@ logic [WIDTH_TOTAL-1:0] expected;
 always @(posedge clk) begin
   if (!reset && rdreq && !empty) begin
     case (received)
-      0: expected = { PASS, 32'h00ff, 32'h08ff };
-      1: expected = { PASS, 32'h00ff, 32'h09ff };
-      4*NR+2: expected = { PASS, 32'h00ff, 32'h01aa };
-      4*NR+3: expected = { TERMINATE, 32'd0, 32'd0 };
+      0: expected = { PASS, 32'h00ff, WIDTH_DATA'('h08ff) };
+      1: expected = { PASS, 32'h00ff, WIDTH_DATA'('h09ff) };
+      4*NR+2: expected = { PASS, 32'h00ff, WIDTH_DATA'('h01aa) };
+      4*NR+3: expected = { TERMINATE, 32'd0, WIDTH_DATA'(0) };
       default: begin
         assert(received < 4*NR+2) else $fatal(1, "unexpected extra replay output");
         case ((received-2) % 4)
-          0: expected = { STORE0, 32'h1234, 32'h04ff };
-          1: expected = { STORE1, 32'h1234, 32'h05ee };
-          2: expected = { STORE2, 32'h1234, 32'h06dd };
-          3: expected = { STORE3, 32'h1234, 32'h07cc };
+          0: expected = { STORE0, 32'h1234, WIDTH_DATA'('h04ff) };
+          1: expected = { STORE1, 32'h1234, WIDTH_DATA'('h05ee) };
+          2: expected = { STORE2, 32'h1234, WIDTH_DATA'('h06dd) };
+          3: expected = { STORE3, 32'h1234, WIDTH_DATA'('h07cc) };
         endcase
       end
     endcase
@@ -118,7 +118,9 @@ initial begin
   $display("SUCCESS");
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
+`ifndef IVERILOG
   $set_coverage_db_name("run_input_pre_6.ucdb");
+`endif
   $finish;
 end
 

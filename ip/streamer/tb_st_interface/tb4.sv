@@ -26,7 +26,7 @@ initial begin
 end
 
 // DUT ports
-wire [95:0] asi_data;
+wire [WIDTH_TRANSPORT-1:0] asi_data;
 wire        asi_valid;
 wire        asi_ready;
 wire        src_sop;
@@ -46,7 +46,7 @@ logic gate_in;
 
 wire trigger_armed;
 wire trigger_activated;
-wire [31:0] qout;
+wire [WIDTH_DATA-1:0] qout;
 wire qout_valid;
 wire qout_strobe;
 wire strobe_enable;
@@ -85,7 +85,7 @@ st_interface dut (
 
 // Lightweight Avalon-ST source used to feed a short deterministic element stream.
 avalon_st_source_bfm #(
-  .AVALON_ST_DATA_WIDTH(96)
+  .AVALON_ST_DATA_WIDTH(WIDTH_TRANSPORT)
 ) src_bfm (
   .clk,
   .reset,
@@ -255,7 +255,9 @@ initial begin
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
 `ifndef VERILATOR
+`ifndef IVERILOG
   $set_coverage_db_name("run_st_if_4.ucdb");
+`endif
 `endif
   $finish;
 end

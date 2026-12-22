@@ -81,6 +81,10 @@ void bind_misc(nb::module_ &m) {
   m.attr("WIDTH_CONTROL") = WIDTH_CONTROL;
   m.attr("WIDTH_COUNTER") = WIDTH_COUNTER;
   m.attr("WIDTH_DATA") = WIDTH_DATA;
+  m.attr("DATA_MASK") = DATA_MASK;
+  m.attr("WORDS_TOTAL") = WORDS_TOTAL;
+  m.attr("HAS_AUX") = HAS_AUX;
+  m.attr("WIDTH_EXT_TRIGGER") = WIDTH_EXT_TRIGGER;
   m.attr("WIDTH_TOTAL") = WIDTH_TOTAL;
   m.attr("BYTES_TOTAL") = BYTES_TOTAL;
 

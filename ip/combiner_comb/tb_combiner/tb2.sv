@@ -25,14 +25,14 @@ initial begin
   #1 reset <= 0;
 end
 
-localparam WIDTH = 32;
+localparam WIDTH = `PP_DATA_WIDTH;
 logic [WIDTH-1:0] in1;
 logic [WIDTH-1:0] in2;
 logic [WIDTH-1:0] in3;
 logic [WIDTH-1:0] in4;
 logic [WIDTH-1:0] o;
 
-logic [3:0] avs_s0_address;
+logic [(WIDTH > 32 ? 5 : 4)-1:0] avs_s0_address;
 logic avs_s0_read;
 logic [31:0] avs_s0_readdata;
 logic avs_s0_write;
@@ -115,11 +115,11 @@ task testit;
 
   #1;
   set_cfg(dut.BLOCK8);
-  assert(o == {in4[7:0], in3[7:0], in2[7:0], in1[7:0]}) else $fatal;
+  assert(o == WIDTH'({in4[7:0], in3[7:0], in2[7:0], in1[7:0]})) else $fatal;
 
   #1;
   set_cfg(dut.BLOCK16);
-  assert(o == {in2[15:0], in1[15:0]}) else $fatal;
+  assert(o == WIDTH'({in4[15:0], in3[15:0], in2[15:0], in1[15:0]})) else $fatal;
 
   #1;
   set_cfg(dut.SUM12);

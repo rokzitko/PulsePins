@@ -1,7 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 
-ORIG=../pulsepins.rbf
+width=$(make -s --no-print-directory -C .. print-width)
+ORIG=../.build/$width/pulsepins.rbf
 MOUNTPOINT="$(pwd)/fat"
 
 if ! mountpoint -q "$MOUNTPOINT"; then

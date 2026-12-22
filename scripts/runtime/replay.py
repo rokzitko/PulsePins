@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: MIT
 """DE10-Nano check for gaps in simultaneous, single-sample replay."""
 
-import struct
 import zlib
 
 import pp
@@ -11,9 +10,13 @@ import pp_impl as hw
 FRAMES = 128
 PASSES = 8
 SAMPLES = FRAMES * (1 + 8 * PASSES)
-MASK = 0xffffffff
+MASK = pp.DATA_MASK
 CHANNEL_STRIDE = 0x100
 CRC_OFFSET = 0x18
+
+
+def sample(value):
+    return value.to_bytes(pp.WIDTH_DATA // 8, "little")
 
 
 def prepare(channel, fifo):
@@ -27,10 +30,10 @@ def prepare(channel, fifo):
         seq.push_back(pp.el(1, word).stored_in(i))
     crc = 0
     for frame in range(FRAMES):
-        marker = (channel + 1) * 0x10000 + frame
+        marker = ((channel + 1) * 0x10000 + frame) & MASK
         seq.push_back(pp.el(1, marker))
         seq.push_back(pp.el(pp.Replay(), PASSES, len(pattern)))
-        crc = zlib.crc32(struct.pack("<I", marker) + struct.pack("<8I", *pattern) * PASSES, crc)
+        crc = zlib.crc32(sample(marker) + b"".join(map(sample, pattern)) * PASSES, crc)
     seq.push_back(pp.el(0))
     fifo.send_sequence(seq)
     return crc
@@ -52,7 +55,7 @@ def main():
     rb = pp.readback(fpga, bus, hw.FIFO_RL_OUT_BASE, hw.FIFO_RL_IN_CSR_BASE, hw.RL_ENCODER_IF_BASE)
     expected = pp.Sequence()
     for frame in range(FRAMES):
-        expected.push_back(pp.el(1, 0xa0000 + 4 * frame))
+        expected.push_back(pp.el(1, (0xa0000 + 4 * frame) & MASK))
         expected.push_back(pp.el(8 * PASSES, MASK - 1))
     expected.push_back(pp.el(0))
 

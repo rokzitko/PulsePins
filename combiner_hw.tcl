@@ -41,6 +41,7 @@ set_fileset_property QUARTUS_SYNTH TOP_LEVEL combiner
 set_fileset_property QUARTUS_SYNTH ENABLE_RELATIVE_INCLUDE_PATHS false
 set_fileset_property QUARTUS_SYNTH ENABLE_FILE_OVERWRITE_MODE false
 add_fileset_file combiner.sv SYSTEMVERILOG PATH ip/combiner/combiner.sv TOP_LEVEL_FILE
+add_fileset_file combiner_registers.vh VERILOG_INCLUDE PATH ip/combiner/combiner_registers.vh
 
 
 #
@@ -80,7 +81,8 @@ set_interface_property avs_s0 PORT_NAME_MAP ""
 set_interface_property avs_s0 CMSIS_SVD_VARIABLES ""
 set_interface_property avs_s0 SVD_ADDRESS_GROUP ""
 
-add_interface_port avs_s0 avs_s0_address address Input 4
+source pp_width.tcl
+add_interface_port avs_s0 avs_s0_address address Input [expr {$pp_width > 32 ? 5 : 4}]
 add_interface_port avs_s0 avs_s0_read read Input 1
 add_interface_port avs_s0 avs_s0_readdata readdata Output 32
 add_interface_port avs_s0 avs_s0_write write Input 1
@@ -158,10 +160,10 @@ set_interface_property in PORT_NAME_MAP ""
 set_interface_property in CMSIS_SVD_VARIABLES ""
 set_interface_property in SVD_ADDRESS_GROUP ""
 
-add_interface_port in in1 in1 Input 32
-add_interface_port in in2 in2 Input 32
-add_interface_port in in3 in3 Input 32
-add_interface_port in in4 in4 Input 32
+add_interface_port in in1 in1 Input $pp_width
+add_interface_port in in2 in2 Input $pp_width
+add_interface_port in in3 in3 Input $pp_width
+add_interface_port in in4 in4 Input $pp_width
 
 
 #
@@ -176,4 +178,4 @@ set_interface_property out PORT_NAME_MAP ""
 set_interface_property out CMSIS_SVD_VARIABLES ""
 set_interface_property out SVD_ADDRESS_GROUP ""
 
-add_interface_port out o o Output 32
+add_interface_port out o o Output $pp_width

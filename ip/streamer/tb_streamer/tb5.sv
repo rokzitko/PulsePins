@@ -65,7 +65,7 @@ bit checker_done = 0;
 always @(posedge clk) begin
   if (qout_valid) begin
     assert(samples < 12) else $fatal(1, "extra retrigger sample");
-    assert(qout === ((samples < 6) ? 32'h12345678 : 32'h87654321)) else
+    assert(qout === WIDTH_DATA'((samples < 6) ? 32'h12345678 : 32'h87654321)) else
       $fatal(1, "retrigger sample %0d: got %h", samples, qout);
     samples++;
   end
@@ -74,7 +74,7 @@ end
 initial begin
   wait(done === 1'b1);
   repeat (4) @(negedge clk);
-  assert(samples == 12 && qout === 32'hffffffff && !qout_valid && !buffer_error) else
+  assert(samples == 12 && qout === '1 && !qout_valid && !buffer_error) else
     $fatal(1, "incorrect retrigger completion: samples=%0d qout=%h", samples, qout);
   checker_done = 1;
 end
@@ -84,22 +84,22 @@ initial begin
   input_valid <= 0;
 
   #10
-  input_data <= { 32'b0011, 32'b0, 32'b00000001_00000001 }; // trigger: 'b11 (trigger, final), mask, pattern
+  input_data <= { 32'b0011, 32'b0, WIDTH_DATA'(16'h0101) }; // trigger: 'b11 (trigger, final), mask, pattern
   input_valid <= 1;
   #1
-  input_data <= { 32'h0, 32'h6, 32'h12345678 }; // 6 elements
+  input_data <= { 32'h0, 32'h6, WIDTH_DATA'(32'h12345678) }; // 6 elements
   input_valid <= 1;
   #1
-  input_data <= { 32'b1_0000_0000_0000_0000, 32'h1, 32'hffffffff }; // retrig
+  input_data <= { 32'b1_0000_0000_0000_0000, 32'h1, {WIDTH_DATA{1'b1}} }; // retrig
   input_valid <= 1;
   #1
-  input_data <= { 32'b0011, 32'b0, 32'b00000010_00000010 }; // trigger: 'b11 (trigger, final), mask, pattern
+  input_data <= { 32'b0011, 32'b0, WIDTH_DATA'(16'h0202) }; // trigger: 'b11 (trigger, final), mask, pattern
   input_valid <= 1;
   #1
-  input_data <= { 32'h0, 32'h6, 32'h87654321 }; // 6 elements
+  input_data <= { 32'h0, 32'h6, WIDTH_DATA'(32'h87654321) }; // 6 elements
   input_valid <= 1;
   #1
-  input_data <= { 32'h4, 32'h1, 32'hffffffff }; // final
+  input_data <= { 32'h4, 32'h1, {WIDTH_DATA{1'b1}} }; // final
   input_valid <= 1;
   #1
   input_valid <= 0;
@@ -118,7 +118,7 @@ initial begin
   // The second program requires bit 1; the first trigger must not release it.
   repeat (5) begin
     @(negedge clk);
-    assert(samples == 6 && !qout_valid && !done && qout === 32'h12345678) else
+    assert(samples == 6 && !qout_valid && !done && qout === WIDTH_DATA'(32'h12345678)) else
       $fatal(1, "playback did not pause for retrigger");
   end
   pause_checked = 1;
@@ -139,7 +139,9 @@ initial begin
   $display("SUCCESS");
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
+`ifndef IVERILOG
   $set_coverage_db_name("run_st_5.ucdb");
+`endif
   $finish;
 end
 

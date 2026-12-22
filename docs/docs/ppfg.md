@@ -15,7 +15,7 @@ default value is 50
 * ``-servo``: angle setting for testing [servo motors](#servo-motors) using pulse-width modulation (PWM);
 the angle argument is required when the switch is used
 * ``-v0``: output pattern for low state (default: ``0x00000000``)
-* ``-v1``: output pattern for high state (default: ``0xFFFFFFFF``)
+* ``-v1``: output pattern for high state (default: all data bits high)
 * ``-start0``: set the first pattern presented on the output to the low state (instead of high state; default: off)
 * ``-delay``: delay after trigger before generating the output sequence (in seconds, same syntax as for
 period; default: ``0``)
@@ -38,7 +38,7 @@ longer period when a nonzero low phase is required.
 
 There are two modes of operation, burst mode and continuous mode.
 
-The default high value is `0xFFFFFFFF`, which drives all 32 output bits high. User-facing procedures should set `-v1`, `-v0`, and the final value explicitly. Start with the finite [`qout[0]` manual chapter](manual/first_output.md) rather than relying on these defaults.
+The default high value is `0xFFFFFFFF` at 32 bits and `0xFFFFFFFFFFFF` at 48 bits. Set `-v1`, `-v0`, and the final value explicitly when connecting equipment. Start with the finite [`qout[0]` manual chapter](manual/first_output.md).
 
 ## Gate settings
 

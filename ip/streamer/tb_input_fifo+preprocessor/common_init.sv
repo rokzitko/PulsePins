@@ -15,7 +15,9 @@ initial begin
 end
 
 // Interface
-reg [WIDTH_TOTAL-1:0] data; // din
+// The directed vectors supply three 32-bit literals; resize only the sample.
+reg [95:0] data;
+wire [WIDTH_TOTAL-1:0] din = {data[95:32], WIDTH_DATA'(data[31:0])};
 reg wrreq;                   // din_valid
 wire full;                   // ~din_ready
 wire din_ready = ~full;
@@ -40,7 +42,7 @@ input_fifo dut(
 .clk,
 .reset,
 
-.data,
+.data(din),
 .wrreq,
 .full,
 
@@ -58,7 +60,29 @@ localparam [31:0] STORE2 = (1 << BIT_NOPASS) + (1 << BIT_STORE) + (2 << BIT_POSI
 localparam [31:0] STORE3 = (1 << BIT_NOPASS) + (1 << BIT_STORE) + (3 << BIT_POSITIONS_LO);
 localparam [31:0] REPLAY = (1 << BIT_NOPASS) + (1 << BIT_REPLAY);
 
-wire [95:0] cov_din = dut.proc.din;
+task automatic check_word(input logic [31:0] control, count, input logic [WIDTH_DATA-1:0] value);
+  do @(posedge clk); while (rdreq !== 1'b1);
+  assert(!empty && q === {control, count, value}) else $fatal(1, "unexpected FIFO word: %h", q);
+endtask
+
+task automatic check_sequence(input int repetitions, length);
+  check_word(PASS, 'hff, 'h01ff);
+  check_word(PASS, 'hff, 'h03ff);
+  check_word(PASS, 'hff, 'h08ff);
+  check_word(PASS, 'hff, 'h09ff);
+  repeat (repetitions) begin
+    check_word(STORE0, 'h1234, 'h04ff);
+    if (length == 4) begin
+      check_word(STORE1, 'h1234, 'h05ee);
+      check_word(STORE2, 'h1234, 'h06dd);
+      check_word(STORE3, 'h1234, 'h07cc);
+    end
+  end
+  check_word(PASS, 'hff, 'h0aff);
+  check_word(PASS, 'hff, 'h0bff);
+endtask
+
+wire [WIDTH_TOTAL-1:0] cov_din = dut.proc.din;
 wire cov_valid = dut.proc.din_valid;
 wire cov_ready = dut.proc.din_ready;
 wire cov_output = dut.proc.dout_valid;

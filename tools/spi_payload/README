@@ -439,7 +439,10 @@ python3 check_readback.py --summary /tmp/ad9959_test8.seq /tmp/ad9959_test8.log
 
 `--summary` checks the captured run count and duration, successful playback,
 and final pins. It also computes the expected IEEE CRC-32 over every intended
-32-bit little-endian pin sample and compares it with the hardware CRC. This
+little-endian pin sample and compares it with the hardware CRC. Set DATA_WIDTH
+to match the board for both the tool build and Python commands, for example
+`export DATA_WIDTH=48` before `make` and `python3 check_readback.py ...`.
+The default is 32. Each sample contributes DATA_WIDTH/8 bytes. This
 verifies the waveform against the input sequence without verbose capture.
 
 ### Test 9: CH1 abrupt versus automatically ramped bursts

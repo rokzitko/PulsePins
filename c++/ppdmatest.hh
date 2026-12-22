@@ -48,7 +48,7 @@ public:
   int test4() {
     std::cout << "test4 - sequential counter (or randomized values using the -rnd switch) with random duration" << std::endl;
     const auto c = parse_count(input, "-c", "10000");
-    const auto vmax = parse_value(input, "-v", "10");
+    const auto vmax = parse_count(input, "-v", "10");
     const auto rnd = input.exists("-rnd");
     auto elements = prepare_random_test_sequence(vmax, c, rnd);
     return send_and_trig(ds.dma, ds.sc, rb, ctr, elements, input, force_trigger, verb);
@@ -56,14 +56,13 @@ public:
 
   size_t write_sequence(bool terminator) {
     const auto c = parse_count(input, "-c", "1000");
-    long unsigned v = parse_value(input, "-v", "10");
-    const long unsigned vmax = ds.dma.max_size/BYTES_TOTAL-1; // maximum number of elements (include one position for terminal element)
-    v = std::min(v, vmax);
+    const size_t vmax = ds.dma.max_size/BYTES_TOTAL-1; // reserve one element for the terminator
+    const size_t v = std::min<size_t>(parse_count(input, "-v", "10"), vmax);
     size_t len = v;
     if (verb.verbose)
       std::cout << "c=" << std::dec << c << " v=" << v << std::endl;
     for (size_t i = 0; i < v; i++)
-      ds.dma.write_element(i, el(c, i));
+      ds.dma.write_element(i, el(c, i & DATA_MASK));
     if (terminator) {
       ds.dma.write_element(v, el());
       len++;
@@ -154,15 +153,15 @@ public:
       seq_len = tx.length();
       final_value = tx.back().value();
       for (const auto &e : tx) {
-        if (4*pos + BYTES_TOTAL > ds.dma.max_size)
+        if (pos >= ds.dma.max_size/BYTES_TOTAL)
           throw std::runtime_error("test25 sequence does not fit in DMA buffer");
         ds.dma.write_element(pos, e);
         total_len += e.count();
         pos++;
       }
-      if (4*pos + BYTES_TOTAL > ds.dma.max_size)
-        throw std::runtime_error("test25 sequence does not fit in DMA buffer");
       if (dwell_ticks != 0) {
+        if (pos >= ds.dma.max_size/BYTES_TOTAL)
+          throw std::runtime_error("test25 sequence does not fit in DMA buffer");
         ds.dma.write_element(pos, el(dwell_ticks, tx.back().value()));
         total_len += dwell_ticks;
         pos++;
@@ -171,7 +170,7 @@ public:
     const size_t waveform_bytes = BYTES_TOTAL*pos;
     std::optional<size_t> terminator_offset;
     if (reps != 0) {
-      if (4*pos + BYTES_TOTAL > ds.dma.max_size)
+      if (pos >= ds.dma.max_size/BYTES_TOTAL)
         throw std::runtime_error("test25 sequence does not fit in DMA buffer");
       terminator_offset = waveform_bytes;
       ds.dma.write_element(pos, el(final_value));

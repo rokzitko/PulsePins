@@ -18,7 +18,7 @@ localparam logic [WIDTH_CONTROL-1:0] CONTROL_FINAL_NOMOD =
 `ifdef DISABLE_PRNG
 localparam logic [WIDTH_DATA-1:0] EXPECTED_FIRST_VALUE = '0; // ordinary load of the payload
 `else
-localparam logic [WIDTH_DATA-1:0] EXPECTED_FIRST_VALUE = WIDTH_DATA'(32'hffffffff);
+localparam logic [WIDTH_DATA-1:0] EXPECTED_FIRST_VALUE = '1;
 `endif
 localparam logic [WIDTH_DATA-1:0] BITOR_MASK = WIDTH_DATA'(32'h00000001);
 localparam logic [WIDTH_DATA-1:0] EXPECTED_AFTER_BITOR = EXPECTED_FIRST_VALUE | BITOR_MASK;

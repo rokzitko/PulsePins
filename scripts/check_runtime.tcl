@@ -23,6 +23,7 @@ proc set_profile {rate} {
 # Net-delay constraints are separate from the setup/hold reports. Check
 # coverage as well as slack: a constraint on a missing net reports no failure.
 proc check_net_delays {rate corner} {
+    source pp_width.tcl
     set report "runtime_${rate}_nets_${corner}.rpt"
     report_net_delay -file $report
     set file [open $report r]
@@ -94,16 +95,16 @@ proc check_net_delays {rate corner} {
         set to [get_node_info -name [get_path_info -to $path]]
         if {![regexp {src_send_data\[([0-9]+)\]} $from _ idx] ||
             ![regexp {\|y([1-4])\[([0-9]+)\]} $to _ bank bit] ||
-            $idx != 224 + 32*($bank - 1) + $bit || $bit >= 32} {
+            $idx != 32 + $pp_width*(5 + $bank) + $bit || $bit >= $pp_width} {
             error "$corner: unexpected combiner mask path: $from -> $to"
         }
         dict set bits $idx 1
         set longest [expr {max($longest, [get_path_info -data_delay $path])}]
     }
-    if {[dict size $bits] != 128} {
+    if {[dict size $bits] != 4*$pp_width} {
         error "$corner: incomplete combiner mask path coverage: [dict size $bits]"
     }
-    puts "$corner 128 combiner masks: maximum $longest ns"
+    puts "$corner [dict size $bits] combiner masks: maximum $longest ns"
     set worst [expr {min($worst, 10.000 - $longest)}]
 
     set src [get_registers {*|counter_q|selector_cdc|src_send_data[*]*}]
@@ -116,16 +117,16 @@ proc check_net_delays {rate corner} {
         set to [get_node_info -name [get_path_info -to $path]]
         if {![regexp {src_send_data\[([0-9]+)\]} $from _ idx] ||
             ![regexp {\|d_groups\[([0-9]+)\]} $to _ bank] ||
-            $idx >= 32 || $bank != $idx / 4} {
+            $idx >= $pp_width || $bank != $idx / 4} {
             error "$corner: unexpected counter mask path: $from -> $to"
         }
         dict set bits $idx 1
         set longest [expr {max($longest, [get_path_info -data_delay $path])}]
     }
-    if {[dict size $bits] != 32} {
+    if {[dict size $bits] != $pp_width} {
         error "$corner: incomplete counter mask coverage: [dict size $bits]"
     }
-    puts "$corner 32 counter masks: maximum $longest ns"
+    puts "$corner $pp_width counter masks: maximum $longest ns"
     set worst [expr {min($worst, 10.000 - $longest)}]
 
     # Each qualified gate captures ten control bits from the same
@@ -140,7 +141,7 @@ proc check_net_delays {rate corner} {
         set to [get_node_info -name [get_path_info -to $path]]
         if {![regexp {st_interface_([1-4])\|.*src_send_data\[([0-9]+)\]} $from _ bank idx] ||
             ![regexp {st_interface_([1-4])\|gate_enable_streamer} $to _ sink] ||
-            $bank != $sink || $idx < 65 || $idx > 74} {
+            $bank != $sink || $idx < 2*$pp_width+1 || $idx > 2*$pp_width+10} {
             error "$corner: unexpected gate path: $from -> $to"
         }
         dict set bits $bank,$idx 1
@@ -161,20 +162,20 @@ proc check_net_delays {rate corner} {
         set to [get_node_info -name [get_path_info -to $path]]
         if {![regexp {st_interface_([1-4])\|.*src_send_data\[([0-9]+)\]} $from _ bank idx] ||
             ![regexp {st_interface_([1-4])\|((alternate|sample_override|raw_launch|crc_override)\[([0-9]+)\])} $to _ sink role field bit] ||
-            $bank != $sink || $idx > 64 ||
-            ($field eq "sample_override" && ($idx != 0 || $bit >= 4)) ||
-            ($field eq "crc_override" && ($idx != 0 || $bit >= 4)) ||
-            ($field eq "alternate" && ($bit >= 32 || $idx != $bit + 1)) ||
-            ($field eq "raw_launch" && ($bit >= 32 || $idx != $bit + 33))} {
+            $bank != $sink || $idx > 2*$pp_width ||
+            ($field eq "sample_override" && ($idx != 0 || $bit >= $pp_width/8)) ||
+            ($field eq "crc_override" && ($idx != 0 || $bit >= $pp_width/8)) ||
+            ($field eq "alternate" && ($bit >= $pp_width || $idx != $bit + 1)) ||
+            ($field eq "raw_launch" && ($bit >= $pp_width || $idx != $bit + $pp_width + 1))} {
             error "$corner: unexpected output configuration path: $from -> $to"
         }
         dict set bits $bank,$idx,$role 1
         set longest [expr {max($longest, [get_path_info -data_delay $path])}]
     }
-    if {[dict size $bits] != 4 * (2 * 32 + 4 + 4)} {
+    if {[dict size $bits] != 4 * (2 * $pp_width + $pp_width/4)} {
         error "$corner: incomplete output configuration coverage: [dict size $bits]"
     }
-    puts "$corner 288 output configuration paths: maximum $longest ns"
+    puts "$corner [dict size $bits] output configuration paths: maximum $longest ns"
     set worst [expr {min($worst, 10.000 - $longest)}]
     return $worst
 }

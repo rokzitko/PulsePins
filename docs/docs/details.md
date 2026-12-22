@@ -10,10 +10,9 @@ For the maintainer-oriented architectural view of the output engine, start with 
 
 [`ip/streamer/config.vh`]({{ source_file("ip/streamer/config.vh") }}) - this file defines the bit widths of various registers (data, counter, control)
 
-`WIDTH_COUNTER`: number of bits of the integer variable that specifies the length of runs in run-length encoding. The released DE10-Nano build uses 32-bit counters; the RTL and software can be configured for wider counters
-for high-speed systems and for allowing extremely long delays.
+`WIDTH_COUNTER`: run lengths and replay counts use 32 bits at every sample width.
 
-`WIDTH_DATA`: number of bits of data. The released DE10-Nano build uses 32-bit data words; wider data paths are a configurable design variant.
+`WIDTH_DATA`: logical sample width selected by `PP_DATA_WIDTH`. `WIDTH_TOTAL` is `64 + WIDTH_DATA` bits. `WIDTH_TRANSPORT` rounds the sample up to the next whole 32-bit word for [FIFO and DMA transfers](sequencer_model.md#sequence-elements).
 
 `WIDTH_CONTROL`: number of bits in the register that controls the streamer core. Fixed to 32.
 
@@ -47,6 +46,8 @@ Write:
 | INIT_VAL      | b100        | Initial value    |
 | QOUT_OVERRIDE | b110        | Override value for the output register |
 | GATING_W      | b111        | Gating control register (mask, gate_in enable, gating enable) |
+| INIT_VAL_H    | b10100      | Staged initial value bits above bit 31 (wide builds) |
+| OVERRIDE_H    | b10101      | Staged override bits above bit 31 (wide builds) |
 
 Read:
 
@@ -73,6 +74,10 @@ Read:
 | ST_OUTF_IN_H  | b10001      | Output FIFO input stats, high word |
 | ST_OUTF_OUT_L | b10010      | Output FIFO output stats, low word |
 | ST_OUTF_OUT_H | b10011      | Output FIFO output stats, high word |
+| QOUT_H        | b10100      | High word captured by reading `QOUT` |
+| QOUT_RAW_H    | b10101      | High word captured by reading `QOUT_STREAMER` |
+
+For 48- and 64-bit samples, write the high word first. The low write commits both halves together. Read the low word first to latch the matching high word, then read the high word. Serialize these pairs when sharing an interface. The output combiner uses the same protocol for invert, mask and value registers, with the corresponding high word at the low index plus 16 (64 bytes). Its address span grows from 64 to 128 bytes. Configuration and trigger registers stay single-word.
 
 Streamer-domain readback registers are synchronized snapshots in the Avalon/control clock domain.
 Static streamer configuration writes (`INIT_VAL`, `QOUT_OVERRIDE`, `QOUT_SELECT` and

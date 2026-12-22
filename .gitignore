@@ -24,6 +24,7 @@ qar_info.json
 *.rbf
 
 # Generated directories
+/.build/
 incremental_db/
 db/
 hps_isw_handoff/

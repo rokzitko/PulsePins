@@ -7,6 +7,8 @@ It starts an embedded HTTP server on the target board, serves a small browser UI
 The code is intentionally simple (HTTP only, no authentication, browser polling for live status updates,
 embedded HTML, CSS, and JavaScript).
 
+The status JSON includes `data_width`, `external_trigger_width` and `has_aux`. Output values, overrides, and output-combiner masks, inversions and force values are JSON numbers through 32 bits and `0x`-prefixed strings for 48 and 64 bits. Use `BigInt(value)` for these fields in JavaScript. Trigger configuration fields remain numbers. Timeline channel indexes run from zero to `data_width - 1`.
+
 ## Startup
 
 `ppwebgui` follows the same shared startup path as the other standalone target-board tools:

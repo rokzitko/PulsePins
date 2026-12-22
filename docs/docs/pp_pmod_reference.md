@@ -10,6 +10,8 @@ The design uses 3.3 V logic on the shield-side digital interfaces.
 
 The connector and signal names below follow the KiCad schematics. For final pin-by-pin verification, the KiCad sheets remain the source of truth.
 
+**48-bit builds:** the labels below describe the original 32-bit functions. Check the [expanded output map](de10_nano_reference.md#48-bit-output-map) before connecting J7, J12, J23, J24, J28 or J29. Disconnect any drivers on pins the FPGA will drive.
+
 ## Connector inventory
 
 | Ref | Interface | Type | Function |

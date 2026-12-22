@@ -63,41 +63,11 @@ initial begin
 end
 
 // checker for expected output
-integer i;
 bit output_checked = 0, timing_checked = 0;
 initial begin
   rdreq <= 0;
   #50 rdreq <= 1; // delayed trigger
-  @(posedge clk iff rdreq);
-  $display("%h", q);
-  assert(q== 'h00000000000000ff000001ff) else $fatal;
-  @(posedge clk iff rdreq);
-  $display("%h", q);
-  assert(q== 'h00000000000000ff000003ff) else $fatal;
-  @(posedge clk iff rdreq);
-  assert(q== 'h00000000000000ff000008ff) else $fatal;
-  @(posedge clk iff rdreq);
-  assert(q== 'h00000000000000ff000009ff) else $fatal;
-
-  $display("ok1");
-
-  for (i = 0; i < 3; i++) begin
-   @(posedge clk iff rdreq);
-   assert(q[63:0] == 'h00001234000004ff) else $fatal;
-   @(posedge clk iff rdreq);
-   assert(q[63:0] == 'h00001234000005ee) else $fatal;
-   @(posedge clk iff rdreq);
-   assert(q[63:0] == 'h00001234000006dd) else $fatal;
-   @(posedge clk iff rdreq);
-   assert(q[63:0] == 'h00001234000007cc) else $fatal;
-  end
-
-  $display("ok2");
-
-  @(posedge clk iff rdreq);
-  assert(q== 'h00000000000000ff00000aff) else $fatal;
-  @(posedge clk iff rdreq);
-  assert(q== 'h00000000000000ff00000bff) else $fatal;
+  check_sequence(3, 4);
   $strobe("done comparing");
   output_checked = 1;
 end
@@ -107,9 +77,11 @@ initial begin
   @(posedge rdreq);
   repeat (17) @(posedge clk);
   @(negedge clk); // final word is visible after the penultimate accepted read
-  assert(q == 'h00000000000000ff00000bff) else $fatal;
+  assert(q == {PASS, 32'hff, WIDTH_DATA'('h0bff)}) else $fatal;
   timing_checked = 1;
+`ifndef IVERILOG
   $set_coverage_db_name("run1.ucdb");
+`endif
 end
 
 initial begin
@@ -136,7 +108,9 @@ initial begin
   $display("SUCCESS");
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
+`ifndef IVERILOG
   $set_coverage_db_name("run_input_pre_1.ucdb");
+`endif
   $finish;
 end
 

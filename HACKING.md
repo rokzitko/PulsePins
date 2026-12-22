@@ -78,7 +78,8 @@ For that baseline, the board:
 | ---- | ------------- | --------------- | ------------ |
 | Local checks | repo root | no | `make dev-check` |
 | Docs | `docs/` | no | `make -C docs site` |
-| C++ tools | `c++/` | not always | `make -C c++ build` |
+| C++ tools | `c++/` | not always | `make c++` |
+| Sample widths | repo root | no | `make width-check` |
 | Python bindings | `python/` | not always | `make -C python USE_PREGENERATED=1 build test-host` |
 | RTL simulation | `ip/` | no | `make -C ip test` |
 | Fast board smoke | repo root | yes | `make board-smoke` |

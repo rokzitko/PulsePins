@@ -107,6 +107,7 @@ _pulsepins_pllcalc_opts=""
 
 _pulsepins_all_commands="
 pptool
+ppinfo
 pptest
 ppmstest
 ppdmatest
@@ -130,6 +131,7 @@ pllcalc
 
 _pulsepins_cmd_opts() {
   case "$1" in
+    ppinfo) printf '%s\n' "-v -vv -vvv --verbose -h --help" ;;
     ppfg) printf '%s\n' "$(_pulsepins_join_opts "$_pulsepins_ppfg_opts")" ;;
     ppdelay) printf '%s\n' "$(_pulsepins_join_opts "$_pulsepins_ppdelay_opts")" ;;
     pptrig) printf '%s\n' "$(_pulsepins_join_opts "$_pulsepins_pptrig_opts")" ;;
@@ -187,7 +189,7 @@ _pulsepins_complete() {
   return 0
 }
 
-complete -F _pulsepins_complete pptool
+complete -F _pulsepins_complete pptool ppinfo
 complete -F _pulsepins_complete pptest ppmstest ppdmatest ppfg ppreset pptrig ppdelay ppqout
 complete -F _pulsepins_complete ppaux ppcounter ppts ppgpsdo pptemp ppfreq ppread ppplay ppvcd pphelloworld
 complete -F _pulsepins_complete pllcalc

@@ -115,7 +115,7 @@ int ppfg(FPGA &fpga, const InputParser &input, const Verbosity &v)
     << pretty_time(1.0/output_clk) << std::endl;
   const auto [nr_pos, nr_neg] = calc_pos_neg(period_req, duty, output_clk);
 
-  const auto v1 = parse_value(input, "-v1", "0xFFFFFFFF");
+  const auto v1 = parse_value(input, "-v1", std::to_string(DATA_MASK));
   const auto v0 = parse_value(input, "-v0", "0x00000000");
   const bool start0 = input.exists("-start0");
 
@@ -224,7 +224,7 @@ int ppdelay(FPGA &fpga, const InputParser &input, const Verbosity &v)
   const auto pulse_duration = parse_time(input, "-duration", "0");
   const auto nr = calc_duration_nr(pulse_duration, v.verbose, output_clk);
   const auto nr_neg = 1;
-  const auto v1 = parse_value(input, "-v1", "0xFFFFFFFF");
+  const auto v1 = parse_value(input, "-v1", std::to_string(DATA_MASK));
   const auto v0 = parse_value(input, "-v0", "0x00000000");
   const auto final = parse_value(input, "-t", "0");
   auto seq = seq_once(p, m, nr_delay, nr, nr_neg, v1, v0, final);
@@ -302,29 +302,29 @@ int ppqout(FPGA &fpga, const InputParser &input, const Verbosity &verb)
     const int nr = input.get_uint32("-test", 10000);
     int rc = RC_OK;
     for (int i = 0; i < nr; i++) {
-      const auto v1 = random_u32();
-      const auto v2 = random_u32();
-      const auto v3 = random_u32();
-      const auto v4 = random_u32();
+      const auto v1 = random_value();
+      const auto v2 = random_value();
+      const auto v3 = random_value();
+      const auto v4 = random_value();
       q.cq.force(1, v1);
       q.cq.force(2, v2);
       q.cq.force(3, v3);
       q.cq.force(4, v4);
-      const auto mo = random_u32();
-      const auto m1 = random_u32();
-      const auto m2 = random_u32();
-      const auto m3 = random_u32();
-      const auto m4 = random_u32();
+      const auto mo = random_value();
+      const auto m1 = random_value();
+      const auto m2 = random_value();
+      const auto m3 = random_value();
+      const auto m4 = random_value();
       q.cq.mask(0, mo);
       q.cq.mask(1, m1);
       q.cq.mask(2, m2);
       q.cq.mask(3, m3);
       q.cq.mask(4, m4);
-      const auto io = random_u32();
-      const auto i1 = random_u32();
-      const auto i2 = random_u32();
-      const auto i3 = random_u32();
-      const auto i4 = random_u32();
+      const auto io = random_value();
+      const auto i1 = random_value();
+      const auto i2 = random_value();
+      const auto i3 = random_value();
+      const auto i4 = random_value();
       q.cq.invert(0, io);
       q.cq.invert(1, i1);
       q.cq.invert(2, i2);
@@ -349,32 +349,11 @@ int ppqout(FPGA &fpga, const InputParser &input, const Verbosity &verb)
         if (verb.veryverbose)
           std::cout << "qout=0x" << std::hex << v << std::endl;
       };
-      q.cq.mode(comb_mode::SEL1);
-      test(y1);
-      q.cq.mode(comb_mode::SEL2);
-      test(y2);
-      q.cq.mode(comb_mode::SEL3);
-      test(y3);
-      q.cq.mode(comb_mode::SEL4);
-      test(y4);
-      q.cq.mode(comb_mode::AND);
-      test(y1 & y2 & y3 & y4);
-      q.cq.mode(comb_mode::OR);
-      test(y1 | y2 | y3 | y4);
-      q.cq.mode(comb_mode::XOR);
-      test(y1 ^ y2 ^ y3 ^ y4);
-      q.cq.mode(comb_mode::MAJ);
-      test(bitwise_majority4(y1, y2, y3, y4));
-      q.cq.mode(comb_mode::BLOCK8);
-      test((y1 & 0xFF) + ((y2 & 0xFF) << 8) + ((y3 & 0xFF) << 16) + ((y4 & 0xFF) << 24));
-      q.cq.mode(comb_mode::BLOCK16);
-      test((y1 & 0xFFFF) + ((y2 & 0xFFFF) << 16));
-      q.cq.mode(comb_mode::SUM12);
-      test(y1+y2);
-      q.cq.mode(comb_mode::SUM1234);
-      test(y1+y2+y3+y4);
-      q.cq.mode(comb_mode::DIFF12);
-      test(y1-y2);
+      for (int mode = 0; mode <= static_cast<int>(comb_mode::DIFF12); ++mode) {
+        const auto cm = static_cast<comb_mode>(mode);
+        q.cq.mode(cm);
+        test(combine(cm, y1, y2, y3, y4));
+      }
 			if (rc != RC_OK)
 				break; // break out of the loop
     }
@@ -389,6 +368,8 @@ int ppaux(FPGA &fpga,
           const InputParser &input,
           [[maybe_unused]] const Verbosity &v)
 {
+  if (!HAS_AUX)
+    throw std::runtime_error("AUX pins are used for 48-bit data");
   pio_in pio_aux(fpga.dev_lw, address_map::lw::pio_aux.base);
   const auto nr = parse_uint64(input, "-nr", "0");
   const auto wait = parse_double(input, "-wait", "0.5");

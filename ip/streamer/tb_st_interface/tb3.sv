@@ -25,13 +25,13 @@ initial begin
 end
 
 // DUT ports
-wire [95:0] asi_data;
+wire [WIDTH_TRANSPORT-1:0] asi_data;
 wire        asi_valid;
 wire        asi_ready;
 reg         trigger_force_ext;
 wire        trigger_armed;
 wire        trigger_activated;
-wire [31:0] qout;
+wire [WIDTH_DATA-1:0] qout;
 wire        qout_valid;
 wire        strobe_enable;
 wire done;
@@ -81,7 +81,7 @@ st_interface dut (
 
 // Instantiate Avalon-ST Source BFM
 avalon_st_source_bfm #(
-  .AVALON_ST_DATA_WIDTH(96)
+  .AVALON_ST_DATA_WIDTH(WIDTH_TRANSPORT)
 ) src_bfm (
   .clk,
   .reset,
@@ -101,34 +101,37 @@ initial begin
 end
 
 `include "../decoder_reference.svh"
-logic [95:0] stored [0:7];
+typedef logic [WIDTH_DATA-1:0] sample_t;
+logic [WIDTH_TOTAL-1:0] stored [0:7];
 int received = 0, store_commands = 0, replay_commands = 0, discard_commands = 0;
 bit producer_done = 0;
 function automatic logic [31:0] wire_word(input logic [31:0] word);
   wire_word = {word[7:0], word[15:8], word[23:16], word[31:24]};
 endfunction
-task automatic send(input logic [31:0] ctrl, count, data);
-  src_bfm.set_transaction_data({wire_word(ctrl), wire_word(count), wire_word(data)});
+task automatic send(input logic [31:0] ctrl, count, input sample_t data);
+  src_bfm.set_transaction_data({wire_word(ctrl), wire_word(count), wire_word(data)}, wire_word(64'(data) >> 32));
   src_bfm.set_transaction_sop(1);
   src_bfm.set_transaction_eop(1);
   src_bfm.push_transaction();
 endtask
 task automatic put_store(input int position);
-  logic [31:0] ctrl, count, data;
+  logic [31:0] ctrl, count;
+  sample_t data;
   ctrl = (1 << BIT_NOPASS) | (1 << BIT_STORE) | (position << BIT_POSITIONS_LO) | ($urandom_range(0, 10) << 4);
-  count = $urandom_range(1, 3); data = $urandom;
+  count = $urandom_range(1, 3); data = {$urandom, $urandom};
   stored[position] = {ctrl, count, data};
   send(ctrl, count, data); store_commands++;
 endtask
 always @(posedge streamer_clk) if (qout_valid) begin
   assert(received < reference_count) else $fatal(1, "extra wrapper sample");
-  assert(qout === reference_words[received][31:0]) else
-    $fatal(1, "wrapper sample %0d got=%h expected=%h", received, qout, reference_words[received][31:0]);
+  assert(qout === reference_words[received][WIDTH_DATA-1:0]) else
+    $fatal(1, "wrapper sample %0d got=%h expected=%h", received, qout, reference_words[received][WIDTH_DATA-1:0]);
   received++;
 end
 
 initial begin
-  logic [31:0] ctrl, count, data;
+  logic [31:0] ctrl, count;
+  sample_t data;
   int length, repetitions;
   trigger_force_ext <= 0;
   for (int op = 0; op <= 10; op++) accepted_modes[op] = 0;
@@ -149,14 +152,15 @@ initial begin
       0: put_store($urandom_range(0, 7));
       1: begin
         ctrl = $urandom_range(0, 10) << 4;
-        count = $urandom_range(0, 4); data = $urandom;
+        count = $urandom_range(0, 4); data = {$urandom, $urandom};
         reference_run(ctrl, count, data); send(ctrl, count, data);
       end
       2: begin send(1 << BIT_NOPASS, 0, $urandom); discard_commands++; end
       3: begin
         length = $urandom_range(1, 8); repetitions = $urandom_range(1, 3);
         for (int r = 0; r < repetitions; r++)
-          for (int p = 0; p < length; p++) reference_run(stored[p][95:64], stored[p][63:32], stored[p][31:0]);
+          for (int p = 0; p < length; p++)
+            reference_run(stored[p][WIDTH_TOTAL-1 -: 32], stored[p][WIDTH_DATA +: 32], stored[p][WIDTH_DATA-1:0]);
         send((1 << BIT_NOPASS) | (1 << BIT_REPLAY), repetitions, length);
         replay_commands++;
       end
@@ -175,7 +179,7 @@ integer fh;
 initial begin
   wait(producer_done && done);
   repeat (8) @(negedge streamer_clk);
-  assert(received == reference_count && qout === 32'hcafebabe && !buffer_error && !qout_valid) else
+  assert(received == reference_count && qout === sample_t'(32'hcafebabe) && !buffer_error && !qout_valid) else
     $fatal(1, "incomplete wrapper delivery: %0d/%0d", received, reference_count);
   assert(reference_modes == '1 && reference_random_samples >= 20 && gated_cycles > 0 &&
          store_commands > 8 && replay_commands > 0 && discard_commands > 0) else $fatal(1, "missing randomized program scenario");
@@ -190,7 +194,9 @@ initial begin
   $display("SUCCESS: %0d reference-checked wrapper samples, %0d gated cycles", received, gated_cycles);
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
+`ifndef IVERILOG
   $set_coverage_db_name("run_st_if_3.ucdb");
+`endif
   $finish;
 end
 
@@ -200,7 +206,7 @@ initial begin
   $fatal(1, "randomized wrapper watchdog: %0d/%0d", received, reference_count);
 end
 
-wire [95:0] cov_din = dut.st0.fifo_i.proc.din;
+wire [WIDTH_TOTAL-1:0] cov_din = dut.st0.fifo_i.proc.din;
 wire cov_valid = dut.st0.fifo_i.proc.din_valid, cov_ready = dut.st0.fifo_i.proc.din_ready;
 wire cov_output = dut.st0.fifo_i.proc.dout_valid, cov_output_ready = dut.st0.fifo_i.proc.dout_ready;
 wire cov_active = dut.st0.fifo_i.proc.active, cov_infinite = dut.st0.fifo_i.proc.infinite;

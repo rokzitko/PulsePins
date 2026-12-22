@@ -59,20 +59,22 @@ inline constexpr uint8_t PPBF_PAYLOAD_RAW_TRIPLES = 0;
 inline constexpr uint32_t PPBF_FLAG_FORCE_TRIGGER = 1u << 0;
 inline constexpr uint32_t PPBF_HEADER_SIZE = 48;
 
-template<typename T>
+template<typename T, size_t bytes = sizeof(T)>
 inline void write_le(std::ostream &f, T value)
 {
-  for (size_t i = 0; i < sizeof(T); ++i)
+  static_assert(bytes <= sizeof(T));
+  for (size_t i = 0; i < bytes; ++i)
     f.put(static_cast<char>((static_cast<uint64_t>(value) >> (8 * i)) & 0xFF));
   if (!f)
     throw std::runtime_error("Failed to write binary sequence data");
 }
 
-template<typename T>
+template<typename T, size_t bytes = sizeof(T)>
 inline T read_le(std::istream &f)
 {
+  static_assert(bytes <= sizeof(T));
   uint64_t value = 0;
-  for (size_t i = 0; i < sizeof(T); ++i) {
+  for (size_t i = 0; i < bytes; ++i) {
     const int ch = f.get();
     if (ch == std::char_traits<char>::eof())
       throw std::runtime_error("Unexpected end of binary sequence data");
@@ -144,7 +146,7 @@ inline void validate_binary_header(const BinarySequenceHeader &h)
     throw std::runtime_error("Binary sequence width mismatch");
   if (h.header_size != PPBF_HEADER_SIZE)
     throw std::runtime_error("Unsupported binary sequence header size");
-  if (h.payload_size_bytes != h.element_count * (sizeof(control_t) + sizeof(count_t) + sizeof(value_t)))
+  if (h.element_count > UINT64_MAX / (WIDTH_TOTAL/8) || h.payload_size_bytes != h.element_count * (WIDTH_TOTAL/8))
     throw std::runtime_error("Binary sequence payload size mismatch");
 }
 
@@ -324,12 +326,12 @@ public:
 
   void write_binary(std::ostream &f, const bool force_trigger = false) const {
     const uint64_t element_count = size();
-    const uint64_t payload_size_bytes = element_count * (sizeof(control_t) + sizeof(count_t) + sizeof(value_t));
+    const uint64_t payload_size_bytes = element_count * (WIDTH_TOTAL/8);
     write_binary_header(f, element_count, payload_size_bytes, force_trigger);
     for (const auto &e : *this) {
       write_le<control_t>(f, e.control());
       write_le<count_t>(f, e.count());
-      write_le<value_t>(f, e.value());
+      write_le<value_t, WIDTH_DATA/8>(f, e.value());
     }
   }
 
@@ -350,7 +352,7 @@ public:
     for (uint64_t i = 0; i < header.element_count; ++i) {
       const auto control = read_le<control_t>(f);
       const auto count = read_le<count_t>(f);
-      const auto value = read_le<value_t>(f);
+      const auto value = read_le<value_t, WIDTH_DATA/8>(f);
       seq.push_back(el::from_raw_triplet(control, count, value));
     }
     if (f.peek() != std::char_traits<char>::eof())

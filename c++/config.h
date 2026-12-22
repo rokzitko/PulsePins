@@ -10,6 +10,7 @@
 #include <limits>
 
 #include "misc.hh"
+#include "data_width.hh"
 
 constexpr int P_FIFO_IN1 = 10;
 constexpr int P_FIFO_IN2 = 11;
@@ -31,17 +32,14 @@ static_assert(sizeof(port_t)*8 == WIDTH_PORT);
 
 constexpr int WIDTH_CONTROL = 32;
 constexpr int WIDTH_COUNTER = 32;
-constexpr int WIDTH_DATA = 32;
 constexpr int WIDTH_TOTAL = WIDTH_CONTROL + WIDTH_COUNTER + WIDTH_DATA;
-constexpr int BYTES_TOTAL = WIDTH_TOTAL/8;
 
 using control_t = uint32_t; // control register data type
 using count_t   = uint32_t; // counter register data type
-using value_t   = uint32_t; // value data type
 
 static_assert(sizeof(control_t)*8 == WIDTH_CONTROL);
 static_assert(sizeof(count_t)*8   == WIDTH_COUNTER);
-static_assert(sizeof(value_t)*8   == WIDTH_DATA);
+static_assert(sizeof(value_t)*8   >= WIDTH_DATA);
 
 const uint64_t max_count_t = std::numeric_limits<count_t>::max(); // for checking boundaries
 
@@ -64,10 +62,14 @@ constexpr uint32_t STREAMER_ARMED_LIVE_MASK_CFG_MASK =
 
 // Function aliases; we need two sets due to different interfaces (_t versions accept
 // a string; those without _t suffix accept InputParse, keyword, default_value)
-const auto parse_value_t = parse_uint32_t;
+inline value_t parse_value_t(std::string s) {
+  return Sample::checked(parse_uint64_t(std::move(s)));
+}
 const auto parse_count_t = parse_uint32_t;
 const auto parse_trigger_t = parse_uint8_t;
-const auto parse_value = parse_uint32;
+inline value_t parse_value(const InputParser &input, const std::string &key, const std::string &def) {
+  return parse_value_t(input.get_string(key, def));
+}
 const auto parse_count = parse_uint32;
 const auto parse_trigger = parse_uint8;
 
@@ -157,6 +159,10 @@ constexpr port_t OUTPUT_FIFO_CTR_IN_L  = 0b10000;
 constexpr port_t OUTPUT_FIFO_CTR_IN_H  = 0b10001;
 constexpr port_t OUTPUT_FIFO_CTR_OUT_L = 0b10010;
 constexpr port_t OUTPUT_FIFO_CTR_OUT_H = 0b10011;
+constexpr port_t INIT_VAL_H = 20;
+constexpr port_t OVERRIDE_H = 21;
+constexpr port_t QOUT_H = 20;
+constexpr port_t QOUT_RAW_H = 21;
 
 static_assert(GATING_W == GATING_R);
 
@@ -195,4 +201,4 @@ constexpr port_t TRIG_CTRL_FORCE  = 1<<(WIDTH_TRIGGER+1);
 constexpr port_t TRIG_CTRL_RESET  = 1<<(WIDTH_TRIGGER+2);
 
 // Final value when streaming terminates
-constexpr value_t default_final_value = 0xFFFFFFFF;
+constexpr value_t default_final_value = DATA_MASK;

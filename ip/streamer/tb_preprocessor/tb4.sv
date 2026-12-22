@@ -25,12 +25,10 @@ initial begin
 end
 
 // Interface
-reg [WIDTH_TOTAL-1:0] din;
+`include "directed.svh"
 reg din_valid;
 wire din_ready;
 
-wire [WIDTH_TOTAL-1:0] dout;
-wire dout_valid;
 reg dout_ready;
 
 always @(posedge clk) begin
@@ -46,7 +44,7 @@ preprocessor dut(
 .clk,
 .reset,
 
-.din,
+.din(cov_din),
 .din_valid,
 .din_ready,
 
@@ -120,27 +118,12 @@ initial begin
 end
 
 // checker for expected output
-integer i;
 logic checker_done = 1'b0;
 initial begin
-  @(posedge clk iff dout_valid);
-  assert(dout == 'h00000000000000ff000001ff) else $fatal;
-  @(posedge clk iff dout_valid);
-  assert(dout == 'h00000000000000ff000003ff) else $fatal;
-  @(posedge clk iff dout_valid);
-  assert(dout == 'h00000000000000ff000008ff) else $fatal;
-  @(posedge clk iff dout_valid);
-  assert(dout == 'h00000000000000ff000009ff) else $fatal;
-
-  for (i = 0; i < 4; i++) begin
-   @(posedge clk iff dout_valid);
-   assert(dout[63:0] == 'h00001234000004ff) else $fatal;
-  end
-
-  @(posedge clk iff dout_valid);
-  assert(dout == 'h00000000000000ff00000aff) else $fatal;
-  @(posedge clk iff dout_valid);
-  assert(dout == 'h00000000000000ff00000bff) else $fatal;
+  check_prefix();
+  repeat (4) check_replay('h04ff);
+  check_pass('h0aff);
+  check_pass('h0bff);
   checker_done = 1'b1;
 end
 
@@ -169,7 +152,9 @@ initial begin
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
 `ifndef VERILATOR
+`ifndef IVERILOG
   $set_coverage_db_name("run_pre_4.ucdb");
+`endif
 `endif
   $finish;
 end
@@ -178,7 +163,6 @@ initial begin
   #100 $fatal(1, "timeout");
 end
 
-wire [95:0] cov_din = din;
 wire cov_valid = din_valid, cov_ready = din_ready, cov_output = dout_valid;
 wire cov_output_ready = dout_ready, cov_active = dut.active, cov_infinite = dut.infinite;
 `include "scenarios.svh"

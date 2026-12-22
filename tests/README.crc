@@ -1,3 +1,11 @@
+These examples use 32-bit data. Each valid sample contributes DATA_WIDTH/8
+little-endian bytes. For a single sample with only the highest bit set:
+  DATA_WIDTH=16  0xac6191df
+  DATA_WIDTH=24  0x12f95a32
+  DATA_WIDTH=32  0xccfc5c3c
+  DATA_WIDTH=48  0x5c7a2283
+  DATA_WIDTH=64  0x889a5c49
+
 ./pptest 2 -veryverbose -check -v 0x00
 CRC=0x2144df1c
 

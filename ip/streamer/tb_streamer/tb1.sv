@@ -59,11 +59,11 @@ always @(posedge clk) begin
   if (qout_valid) begin
     assert(samples < 21) else $fatal(1, "extra output sample");
     if (samples < 6)
-      assert(qout === 32'h12345678) else $fatal(1, "first run sample %0d", samples);
+      assert(qout === WIDTH_DATA'(32'h12345678)) else $fatal(1, "first run sample %0d", samples);
     else if (samples < 13)
-      assert(qout === 32'hababcdcd) else $fatal(1, "second run sample %0d", samples);
+      assert(qout === WIDTH_DATA'(32'hababcdcd)) else $fatal(1, "second run sample %0d", samples);
     else
-      assert(qout === 32'h56781234) else $fatal(1, "third run sample %0d", samples);
+      assert(qout === WIDTH_DATA'(32'h56781234)) else $fatal(1, "third run sample %0d", samples);
     samples++;
   end
 end
@@ -72,16 +72,16 @@ initial begin
   input_data <= 32'b0;
   input_valid <= 0;
   #10
-  input_data <= { 32'h0, 32'h6, 32'h12345678 };
+  input_data <= { 32'h0, 32'h6, WIDTH_DATA'(32'h12345678) };
   input_valid <= 1;
   #1
-  input_data <= { 32'h0, 32'h7, 32'hababcdcd };
+  input_data <= { 32'h0, 32'h7, WIDTH_DATA'(32'hababcdcd) };
   input_valid <= 1;
   #1
-  input_data <= { 32'h0, 32'h8, 32'h56781234 };
+  input_data <= { 32'h0, 32'h8, WIDTH_DATA'(32'h56781234) };
   input_valid <= 1;
   #1
-  input_data <= { 32'h4, 32'h1, 32'hffffffff };
+  input_data <= { 32'h4, 32'h1, {WIDTH_DATA{1'b1}} };
   input_valid <= 1;
   #1
   input_valid <= 0;
@@ -94,7 +94,7 @@ initial begin
   trigger_force <= 1;
   wait(done === 1'b1);
   repeat (4) @(negedge clk);
-  assert(samples == 21 && qout === 32'hffffffff && !qout_valid && !buffer_error) else
+  assert(samples == 21 && qout === '1 && !qout_valid && !buffer_error) else
     $fatal(1, "incorrect completion: samples=%0d qout=%h", samples, qout);
   checker_done = 1;
 end
@@ -112,7 +112,9 @@ initial begin
   $display("SUCCESS");
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
+`ifndef IVERILOG
   $set_coverage_db_name("run_st_1.ucdb");
+`endif
   $finish;
 end
 

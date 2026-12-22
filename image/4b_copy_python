@@ -2,6 +2,10 @@
 set -euo pipefail
 
 ORIG=$HOME/yocto/python/
+width=$(make -s --no-print-directory -C .. print-width)
+if [[ $width != 32 ]]; then
+	ORIG=$HOME/yocto/$width/python/
+fi
 MOUNTPOINT="$(pwd)/ext"
 
 if ! mountpoint -q "$MOUNTPOINT"; then

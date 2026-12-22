@@ -95,6 +95,11 @@ def main():
     parser.add_argument("--library", action="append", default=[])
     parser.add_argument("--no-marker", action="store_true", help="bench uses exit status rather than SUCCESS")
     args = parser.parse_intermixed_args()
+    if "DATA_WIDTH" in os.environ and not any(d.startswith("PP_DATA_WIDTH=") for d in args.define):
+        width = int(os.environ["DATA_WIDTH"])
+        if width not in (16, 24, 32, 48, 64):
+            parser.error("unsupported DATA_WIDTH")
+        args.define.append(f"PP_DATA_WIDTH={width}")
     script = args.runner.resolve()
     bench = script.parent
     sim = os.environ.get("SIM", "icarus" if script.name.startswith("compile") else "questa")
@@ -126,6 +131,9 @@ def main():
     if args.no_marker:
         replay_args.append("--no-marker")
     replay = f"SIM={sim} SEED={seed} VERBOSE=1 WAVES={int(waves)} TIMEOUT_SEC={timeout:g} " + shlex.join(replay_args)
+    if sim == "icarus" and args.library and "QUARTUS_SIM_LIB" in os.environ:
+        library_dir = Path(os.environ["QUARTUS_SIM_LIB"]).resolve()
+        replay = f"QUARTUS_SIM_LIB={shlex.quote(str(library_dir))} " + replay
     metadata = dict(simulator=sim, seed=seed, top=args.top, sources=sources,
                     defines=args.define, libraries=args.library, verbose=verbose,
                     waves=waves, timeout_seconds=timeout, replay=replay, status="running")
@@ -151,10 +159,15 @@ def main():
 
             if sim == "icarus":
                 runtime = str(Path(__file__).with_name("runtime.sv"))
+                libraries = []
+                if args.library and "QUARTUS_SIM_LIB" in os.environ:
+                    for library in args.library:
+                        name = "220model.v" if library == "lpm" else f"{library}.v"
+                        libraries.extend(["-l", str(library_dir / name)])
                 execute([os.environ.get("IVERILOG", "iverilog"), "-g2012", "-DIVERILOG",
                          "-s", args.top, "-s", "tb_runtime", "-o", "simulation",
                          *(f"-I{path}" for path in include_dirs),
-                         *(f"-D{define}" for define in args.define), *sources, runtime])
+                         *(f"-D{define}" for define in args.define), *sources, runtime, *libraries])
                 # Unbuffered output preserves the last diagnostic on timeout;
                 # an unexpected $stop must fail rather than enter an interactive prompt.
                 execute([os.environ.get("VVP", "vvp"), "-i", "-N", "simulation", *plusargs])

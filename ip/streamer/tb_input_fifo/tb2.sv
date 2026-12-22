@@ -97,7 +97,7 @@ endtask
 
 bit producer_done = 0, reader_done = 0;
 initial begin
-  data <= 96'b0;
+  data <= '0;
   wrreq <= 0;
   rdreq <= 0;
   #4
@@ -135,7 +135,9 @@ initial begin
   $display("SUCCESS");
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
+`ifndef IVERILOG
   $set_coverage_db_name("run_input_2.ucdb");
+`endif
   $finish;
 end
 

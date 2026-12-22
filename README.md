@@ -9,6 +9,8 @@ PulsePins is an open-hardware FPGA pulse sequencer for laboratory timing and dig
 
 The same FPGA image supports [100 MHz operation](docs/docs/ppreset.md#runtime-clock-settings) for existing sequences written for 10 ns cycles. At 125 MHz, a 1 µs pulse takes 125 cycles. At 100 MHz, it takes 100.
 
+From source, use `make de10-32` (default) or `make de10-48` to build matching FPGA and ARM binaries in `.build/32/` or `.build/48/`. **Check the [48-bit pin map](docs/docs/de10_nano_reference.md#48-bit-output-map) before connecting equipment:** the extra outputs replace AUX, four debug signals and external trigger inputs 4–7. The [build guide](docs/docs/build.md#selecting-the-data-width) also covers 16-, 24- and 64-bit development builds.
+
 ## Start here
 
 Choose the path that matches what you want to do first:

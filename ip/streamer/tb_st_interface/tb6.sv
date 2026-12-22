@@ -22,7 +22,7 @@ initial begin
   #5 reset <= 0;
 end
 
-wire [95:0] asi_data;
+wire [WIDTH_TRANSPORT-1:0] asi_data;
 wire        asi_valid;
 wire        asi_ready;
 wire        src_sop;
@@ -42,7 +42,8 @@ logic gate_in;
 
 wire trigger_armed;
 wire trigger_activated;
-wire [31:0] qout;
+wire [WIDTH_DATA-1:0] qout;
+localparam logic [WIDTH_DATA-1:0] OVERRIDE_VALUE = WIDTH_DATA'(64'h76543210_a5a5a5a5);
 wire qout_valid;
 wire qout_strobe;
 wire strobe_enable;
@@ -78,7 +79,7 @@ st_interface dut (
 );
 
 avalon_st_source_bfm #(
-  .AVALON_ST_DATA_WIDTH(96)
+  .AVALON_ST_DATA_WIDTH(WIDTH_TRANSPORT)
 ) src_bfm (
   .clk,
   .reset,
@@ -162,7 +163,8 @@ initial begin
   trigger_force_ext <= 1'b1;
 
   wait(qout_valid);
-  avmm_write(QOUT_OVERRIDE, 32'ha5a5_a5a5);
+  if (WIDTH_DATA > 32) avmm_write(OVERRIDE_H, 64'(OVERRIDE_VALUE) >> 32);
+  avmm_write(QOUT_OVERRIDE, OVERRIDE_VALUE);
   avmm_write(IF_CTRL, 32'h20); // request qout_select while playback is active
 end
 
@@ -173,7 +175,7 @@ always @(posedge clk) if (!reset && avs_s0_write && avs_s0_address == IF_CTRL &&
 
 always @(posedge streamer_clk) begin
   if (qout_valid) begin
-    assert(qout != 32'ha5a5_a5a5) else $fatal(1, "override affected active playback");
+    assert(qout != OVERRIDE_VALUE) else $fatal(1, "override affected active playback");
     if (sample_idx < 20)
       assert(qout == 32'h00000011) else $fatal(1, "first payload mismatch");
     else if (sample_idx < 40)
@@ -191,20 +193,36 @@ initial begin
   repeat (20) @(posedge streamer_clk);
   assert(sample_idx == 40) else $fatal(1, "sample count mismatch");
   assert(buffer_error == 0) else $fatal(1, "unexpected buffer_error");
-  assert(qout == 32'ha5a5_a5a5) else $fatal(1, "pending override did not commit when idle");
+  assert(qout == OVERRIDE_VALUE) else $fatal(1, "pending override did not commit when idle");
 
   repeat (20) @(posedge clk);
-  wait_qout_readback(32'ha5a5_a5a5);
+  wait_qout_readback(OVERRIDE_VALUE);
 
   tb_require_scenario("override_requested_during_playback", active_override_requests);
   tb_require_scenario("payload_samples_checked", sample_idx, 40);
-  tb_require_scenario("override_visible_after_completion", done && qout === 32'ha5a5_a5a5);
-  tb_require_scenario("override_readback_checked", avs_s0_readdata === 32'ha5a5_a5a5);
+  tb_require_scenario("override_visible_after_completion", done && qout === OVERRIDE_VALUE);
+  tb_require_scenario("override_readback_checked", avs_s0_readdata === 32'(OVERRIDE_VALUE));
+  if (WIDTH_DATA > 32) begin
+    // Change the live value between the low and high reads.
+    avmm_write(OVERRIDE_H, 0);
+    repeat (20) @(posedge streamer_clk);
+    assert(qout === OVERRIDE_VALUE) else $fatal(1, "high word alone changed override");
+    avmm_write(QOUT_OVERRIDE, 1);
+    wait(dut.qout_clk === 1);
+    avmm_read(QOUT_H);
+    assert(avs_s0_readdata === (64'(OVERRIDE_VALUE) >> 32)) else $fatal(1, "torn QOUT snapshot");
+    avmm_read(QOUT);
+    assert(avs_s0_readdata === 1) else $fatal(1, "wrong new QOUT low word");
+    avmm_read(QOUT_H);
+    assert(avs_s0_readdata === 0) else $fatal(1, "stale QOUT high word");
+  end
   $display("SUCCESS");
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
 `ifndef VERILATOR
+`ifndef IVERILOG
   $set_coverage_db_name("run_st_if_6.ucdb");
+`endif
 `endif
   $finish;
 end

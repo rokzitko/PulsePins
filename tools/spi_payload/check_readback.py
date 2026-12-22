@@ -2,9 +2,14 @@
 
 from pathlib import Path
 from functools import lru_cache
+import os
 import re
 import sys
 import zlib
+
+DATA_WIDTH = int(os.environ.get("DATA_WIDTH", "32"))
+if DATA_WIDTH not in (16, 24, 32, 48, 64):
+    raise ValueError("Unsupported DATA_WIDTH")
 
 
 def expand_sequence(text):
@@ -36,7 +41,9 @@ def expand_sequence(text):
             raise ValueError("Unsupported sequence record: " + line)
     if final is None:
         raise ValueError("Expected explicit final output")
-    if any(not 0 < count <= 0xFFFFFFFF or not 0 <= pins <= 0xFFFFFFFF for count, pins in runs):
+    if not 0 <= final < 1 << DATA_WIDTH:
+        raise ValueError("Invalid final value")
+    if any(not 0 < count <= 0xFFFFFFFF or not 0 <= pins < 1 << DATA_WIDTH for count, pins in runs):
         raise ValueError("Invalid data record")
     return runs, final
 
@@ -52,11 +59,11 @@ def merge_runs(runs):
 
 
 def waveform_crc32(runs):
-    # Match the FPGA's IEEE CRC-32: one little-endian 32-bit pin word per tick.
+    # Match the FPGA's IEEE CRC-32: one little-endian sample per tick.
     # Bound allocation even for multi-second holds, caching common sample runs.
     @lru_cache(maxsize=32)
     def block(pins, count):
-        return pins.to_bytes(4, "little") * count
+        return pins.to_bytes(DATA_WIDTH // 8, "little") * count
 
     crc = 0
     for count, pins in runs:

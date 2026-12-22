@@ -159,6 +159,6 @@ set_interface_property conduit_end PORT_NAME_MAP ""
 set_interface_property conduit_end CMSIS_SVD_VARIABLES ""
 set_interface_property conduit_end SVD_ADDRESS_GROUP ""
 
-add_interface_port conduit_end d data Input 32
+add_interface_port conduit_end d data Input width_data
 add_interface_port conduit_end d_clk clock Input 1
 add_interface_port conduit_end d_valid valid Input 1

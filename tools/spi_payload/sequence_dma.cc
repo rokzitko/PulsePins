@@ -56,7 +56,7 @@ int main(int argc, char *argv[])
       if (op == "d" && file >> count >> value) {
         const auto n = number(count);
         const auto pins = number(value);
-        if (!n || n > UINT32_MAX || pins > UINT32_MAX)
+        if (!n || n > UINT32_MAX || pins > DATA_MASK)
           throw std::runtime_error("Invalid data record");
         sequence.push_back(el(static_cast<count_t>(n), static_cast<value_t>(pins)));
         ticks += n;
@@ -67,7 +67,7 @@ int main(int argc, char *argv[])
         const auto index = number(slot);
         const auto n = number(count);
         const auto pins = number(value);
-        if (index >= slot_ticks.size() || !n || n > UINT32_MAX || pins > UINT32_MAX)
+        if (index >= slot_ticks.size() || !n || n > UINT32_MAX || pins > DATA_MASK)
           throw std::runtime_error("Invalid stored data record");
         slot_ticks[index] = static_cast<uint32_t>(n);
         sequence.push_back(el(static_cast<count_t>(n), static_cast<value_t>(pins)).stored_in(index));
@@ -88,7 +88,7 @@ int main(int argc, char *argv[])
         sequence.push_back(el(Replay{}, static_cast<count_t>(repetitions), static_cast<value_t>(length)));
       } else if (op == "final" && file >> value) {
         const auto pins = number(value);
-        if (pins > UINT32_MAX)
+        if (pins > DATA_MASK)
           throw std::runtime_error("Invalid final pins");
         final = static_cast<value_t>(pins);
         sequence.push_back(el(final));
@@ -104,7 +104,7 @@ int main(int argc, char *argv[])
 
     HostRuntime runtime(argc, argv, version);
     auto &fpga = runtime.get_fpga();
-    const auto expected_crc = parse_value(runtime.input, "-crc", "0");
+    const auto expected_crc = parse_uint32(runtime.input, "-crc", "0");
     runtime.input.get_string("-file", "");
     if (std::abs(fpga.streamer_freq() - 100e6) > 1000)
       throw std::runtime_error("Expected 100 MHz streamer");

@@ -1,21 +1,21 @@
 // Test-only offline sequence expansion. The model has no DUT/state references:
 // operations apply once per record, and PRNG state advances per emitted sample.
-logic [63:0] reference_words [0:16383];
+logic [WIDTH_DATACTRL-1:0] reference_words [0:16383];
 int reference_count = 0;
-logic [31:0] reference_previous;
+logic [WIDTH_DATA-1:0] reference_previous;
 logic [63:0] reference_s0, reference_s1;
 logic [10:0] reference_modes = 0;
 int reference_random_samples = 0; // samples requested with BIT_PRNG, including reduced builds
 
-task automatic reference_reset(input logic [31:0] initial_value);
+task automatic reference_reset(input logic [WIDTH_DATA-1:0] initial_value);
   reference_count = 0;
   reference_previous = initial_value;
   reference_s0 = 64'h0123456789abcdef;
   reference_s1 = 64'hfedcba9876543210;
 endtask
 
-function automatic logic [31:0] reference_operation(input int op,
-    input logic [31:0] previous, value);
+function automatic logic [WIDTH_DATA-1:0] reference_operation(input int op,
+    input logic [WIDTH_DATA-1:0] previous, value);
   case (op)
     0: reference_operation = value;
     1, 6: reference_operation = previous | value;
@@ -27,15 +27,15 @@ function automatic logic [31:0] reference_operation(input int op,
 `ifdef DISABLE_VARIABLE_SHIFTS
     9, 10: reference_operation = value;
 `else
-    9: reference_operation = value >= 32 ? 0 : previous * (64'd1 << value);
-    10: reference_operation = value >= 32 ? 0 : {32'b0, previous} / (64'd1 << value);
+    9: reference_operation = value >= WIDTH_DATA ? 0 : previous * (64'd1 << value);
+    10: reference_operation = value >= WIDTH_DATA ? 0 : previous / (64'd1 << value);
 `endif
     default: reference_operation = value;
   endcase
 endfunction
 
-task automatic reference_run(input logic [31:0] ctrl, count, data);
-  logic [31:0] value;
+task automatic reference_run(input logic [31:0] ctrl, count, input logic [WIDTH_DATA-1:0] data);
+  logic [WIDTH_DATA-1:0] value;
   logic [63:0] mixed;
   int op;
   begin

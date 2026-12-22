@@ -6,6 +6,10 @@
 `timescale 1ns/1ps
 
 module tb_crc32;
+`ifndef PP_DATA_WIDTH
+`define PP_DATA_WIDTH 32
+`endif
+  localparam int W = `PP_DATA_WIDTH;
 
   // --------------------------------------------------------------------------
   // Clock / Reset
@@ -19,7 +23,7 @@ module tb_crc32;
   // DUT I/O
   // --------------------------------------------------------------------------
   logic        data_en;
-  logic [31:0] data_in;
+  logic [W-1:0] data_in;
 
   logic [31:0] crc_out;
   logic        crc_valid;
@@ -28,7 +32,7 @@ module tb_crc32;
   // Instantiate DUT
   // --------------------------------------------------------------------------
   // Change module name/ports here if needed.
-  crc32 dut (
+  crc32 #(.WIDTH(W)) dut (
     .clk      (clk),
     .reset    (~rst_n),
     .data_en  (data_en),
@@ -46,15 +50,15 @@ module tb_crc32;
 
   function automatic logic [31:0] crc32_update_word_reflected(
     input logic [31:0] crc,
-    input logic [31:0] data
+    input logic [W-1:0] data
   );
     logic [31:0] c;
     int i;
     begin
-      // Reflected: XOR whole word, then shift-right 32 times using POLY_REF
-      c = crc ^ data;
-      for (i = 0; i < 32; i++) begin
-        if (c[0]) c = (c >> 1) ^ POLY_REF;
+      // Independent serial reference, least significant data bit first.
+      c = crc;
+      for (i = 0; i < W; i++) begin
+        if (c[0] ^ data[i]) c = (c >> 1) ^ POLY_REF;
         else      c = (c >> 1);
       end
       return c;
@@ -75,7 +79,7 @@ module tb_crc32;
   // --------------------------------------------------------------------------
   // Drive one cycle; adjacent calls deliberately exercise back-to-back words.
   // --------------------------------------------------------------------------
-  task automatic send_word(input logic [31:0] w, input logic en = 1'b1);
+  task automatic send_word(input logic [W-1:0] w, input logic en = 1'b1);
     begin
       @(negedge clk);
       data_in <= w;
@@ -120,7 +124,7 @@ module tb_crc32;
   // Main test sequence
   // --------------------------------------------------------------------------
   int n;
-  logic [31:0] rnd;
+  logic [W-1:0] rnd;
   integer fh;
 
   initial begin
@@ -139,7 +143,7 @@ module tb_crc32;
     // ----------------------------------------------------------------------
     // A few fixed words; checks streaming behavior and output alignment.
     send_word(32'h0000_0000, 1'b1);
-    send_word(32'hFFFF_FFFF, 1'b1);
+    send_word('1, 1'b1);
     send_word(32'h1234_5678, 1'b1);
     send_word(32'hDEAD_BEEF, 1'b1);
 
@@ -151,7 +155,7 @@ module tb_crc32;
     // Random regression
     // ----------------------------------------------------------------------
     for (n = 0; n < 2000; n++) begin
-      rnd = $urandom;
+      rnd = W'({$urandom, $urandom});
       send_word(rnd, 1'b1);
       // occasional disabled cycles
       if ((n % 37) == 0) begin

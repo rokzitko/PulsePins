@@ -34,12 +34,14 @@
 #include "SPI.hh"
 #include "options.hh"
 #include "ppfg.hh"
+#include "ppinfo.hh"
 #include "pll_calc.hh"
 #include "pll_rules.hh"
 #include "ppwebgui_frontend.hh"
 #include "ppwebgui_http.hh"
 #include "ppwebgui_service_api.hh"
 #include "ppworkflow.hh"
+#include "qout.hh"
 #include "readback.hh"
 #include "scpi_server.hh"
 #include "sequence_file_format.hh"
@@ -719,10 +721,10 @@ TEST_CASE("BitNot class") {
   CHECK(get_mode_bits(v1) == BITNOT);
   CHECK(v1.desc() == bitnotstring);
   CHECK(get_desc(v1) == bitnotstring);
-  CHECK(v1.result(0x00) == value_t(~value_t(0x00)));
-  CHECK(v1.result(0x0f) == value_t(~value_t(0x0f)));
-  CHECK(get_result(v1, 0x00) == value_t(~value_t(0x00)));
-  CHECK(get_result(v1, 0x0f) == value_t(~value_t(0x0f)));
+  CHECK(v1.result(0x00) == DATA_MASK);
+  CHECK(v1.result(0x0f) == DATA_MASK - 0x0f);
+  CHECK(get_result(v1, 0x00) == DATA_MASK);
+  CHECK(get_result(v1, 0x0f) == DATA_MASK - 0x0f);
 }
 
 TEST_CASE("BitAnd class") {
@@ -773,8 +775,8 @@ TEST_CASE("BitXnor class") {
   CHECK(get_mode_bits(v1) == BITXNOR);
   CHECK(v1.desc() == bitxnorstring);
   CHECK(get_desc(v1) == bitxnorstring);
-  CHECK(v1.result(0x0a) == value_t(~value_t(0x06)));
-  CHECK(get_result(v1, 0x0a) == value_t(~value_t(0x06)));
+  CHECK(v1.result(0x0a) == DATA_MASK - 0x06);
+  CHECK(get_result(v1, 0x0a) == DATA_MASK - 0x06);
 }
 
 TEST_CASE("BitSll class") {
@@ -1380,6 +1382,60 @@ TEST_CASE("parseuint32_t") {
   CHECK(parse_uint32_t("'b1010") == 10);
   CHECK_THROWS_AS(parse_uint32_t("4'bx101"), std::runtime_error);
   CHECK_THROWS_AS(parse_uint32_t("33'h1_0000_0000"), std::runtime_error);
+}
+
+TEST_CASE("ppinfo counts grouped and repeated verbosity flags without accepting control options") {
+  PpInfoOptions opts;
+  CHECK(opts.verbosity == 0);
+  CHECK(opts.add("-v"));
+  CHECK(opts.verbosity == 1);
+  CHECK(opts.add("-vv"));
+  CHECK(opts.verbosity == 3);
+  CHECK(opts.add("--verbose"));
+  CHECK(opts.verbosity == 4);
+  CHECK_FALSE(opts.add("-vvx"));
+  CHECK_FALSE(opts.add("-reset_FPGA"));
+  CHECK_FALSE(opts.add("-"));
+  CHECK_FALSE(opts.add("16"));
+  CHECK_FALSE(opts.help);
+  CHECK(opts.add("--help"));
+  CHECK(opts.help);
+}
+
+TEST_CASE("ppinfo decodes only known FPGA ABIs independently of the software width") {
+  CHECK(data_width_from_abi(1552) == 16U);
+  CHECK(data_width_from_abi(1560) == 24U);
+  CHECK(data_width_from_abi(6) == 32U);
+  CHECK(data_width_from_abi(1584) == 48U);
+  CHECK(data_width_from_abi(1600) == 64U);
+  CHECK_FALSE(data_width_from_abi(0x620)); // 32-bit uses the legacy ABI
+  CHECK_FALSE(data_width_from_abi(0x730));
+  CHECK_FALSE(data_width_from_abi(0x6ff));
+}
+
+TEST_CASE("ppinfo reports the live width and adds capabilities only for a matching ABI") {
+  std::ostringstream brief, verbose, other, unknown;
+  const auto width = std::to_string(WIDTH_DATA);
+  CHECK(report_ppinfo_identity(brief, 0, FPGA_ABI, 0) == RC_OK);
+  CHECK(contains(brief.str(), "FPGA data width: " + width + " bits"));
+  CHECK(contains(brief.str(), "ABI version: " + std::to_string(FPGA_ABI)));
+  CHECK_FALSE(contains(brief.str(), "Build:"));
+  CHECK(report_ppinfo_identity(verbose, 1, FPGA_ABI, 0) == RC_OK);
+  CHECK(contains(verbose.str(), brief.str()));
+  CHECK(contains(verbose.str(), "Build:"));
+  CHECK(contains(verbose.str(), "external triggers: " + std::to_string(WIDTH_EXT_TRIGGER)));
+  CHECK(contains(verbose.str(), HAS_AUX ? "AUX: available" : "AUX: unavailable"));
+  CHECK(contains(verbose.str(), std::to_string(BYTES_TOTAL) + " FIFO/DMA"));
+  CHECK_FALSE(contains(verbose.str(), "SYSID timestamp:"));
+
+  const auto other_abi = WIDTH_DATA == 48 ? 6 : 1584;
+  CHECK(report_ppinfo_identity(other, 3, other_abi, 123) == RC_ERROR_CHECK);
+  CHECK(contains(other.str(), WIDTH_DATA == 48 ? "width: 32 bits" : "width: 48 bits"));
+  CHECK(contains(other.str(), "MISMATCH"));
+  CHECK(contains(other.str(), "SYSID timestamp: 123"));
+  CHECK_FALSE(contains(other.str(), "AUX:"));
+  CHECK(report_ppinfo_identity(unknown, 0, 0x730, 0) == RC_ERROR_CHECK);
+  CHECK(contains(unknown.str(), "FPGA data width: unknown"));
 }
 
 TEST_CASE("startup reset policy handles ppreset") {
@@ -2340,7 +2396,8 @@ TEST_CASE("write_VCD exports simple BitLoad waveform") {
 
   CHECK(contains(vcd, "$timescale 10ns $end"));
   CHECK(contains(vcd, "$scope module pulsepins $end"));
-  CHECK(contains(vcd, "$var reg 32 ! outs [31:0] $end"));
+  const auto width = std::to_string(WIDTH_DATA);
+  CHECK(contains(vcd, "$var reg " + width + " ! outs [" + std::to_string(WIDTH_DATA - 1) + ":0] $end"));
   CHECK(contains(vcd, "#0\n"));
   CHECK(contains(vcd, "b" + value_to_vcd_binary(0x1) + " !\n"));
   CHECK(contains(vcd, "#3\n"));
@@ -2474,7 +2531,7 @@ TEST_CASE("BitLoad sequence VCD round-trips through load_VCD") {
 TEST_CASE("BitLoad sequence VCD round-trips through CLI-equivalent defaults") {
   Sequence seq;
   seq.push_back(el(3, 0x1));
-  seq.push_back(el(2, 0x3));
+  seq.push_back(el(2, DATA_MASK));
   seq.push_back(el(4, 0x0));
 
   const std::string filename = "unit_tests_output_roundtrip_defaults.vcd";
@@ -2485,6 +2542,69 @@ TEST_CASE("BitLoad sequence VCD round-trips through CLI-equivalent defaults") {
 
   CHECK(compare(roundtrip, seq));
   std::remove(filename.c_str());
+}
+
+TEST_CASE("logical sample boundaries and transport words") {
+  const value_t top = value_t{1} << (WIDTH_DATA-1);
+  CHECK(WORDS_TOTAL == readback_detail::fifo_words_per_element);
+  CHECK(BYTES_TOTAL == (WIDTH_DATA > 32 ? 16 : 12));
+  CHECK(DATA_MASK == top + (top-1));
+  CHECK(parse_value_t(std::to_string(DATA_MASK)) == DATA_MASK);
+  if constexpr (WIDTH_DATA < 64)
+    CHECK_THROWS(parse_value_t(std::to_string(uint64_t{DATA_MASK}+1)));
+  CHECK_THROWS(parse_value_t("18446744073709551616"));
+  CHECK(BitSll(WIDTH_DATA-1).result(1) == top);
+  CHECK(BitSll(1).result(top) == 0);
+  CHECK(BitSrl(WIDTH_DATA-1).result(top) == 1);
+  CHECK(BitSrl(WIDTH_DATA).result(top) == 0);
+  CHECK(BitSll(WIDTH_DATA+1).result(1) == 0);
+  CHECK(BitSrl(1).result(~value_t{0}) == DATA_MASK >> 1);
+  CHECK(el(1, BitSet(0)).updated_value(~value_t{0}) == DATA_MASK);
+  CHECK(combine(comb_mode::SEL1, ~value_t{0}, 0, 0, 0) == DATA_MASK);
+  CHECK(combine(comb_mode::SUM12, DATA_MASK, 1, 0, 0) == 0);
+  CHECK(combine(comb_mode::DIFF12, 0, 1, 0, 0) == DATA_MASK);
+  CHECK(combine(comb_mode::BLOCK16, 1, 2, 3, 4) == (0x0004000300020001ULL & DATA_MASK));
+
+  for (int bit = 0; bit < WIDTH_DATA; ++bit) {
+    const value_t v = value_t{1} << bit;
+    const auto words = Sample::pack(0x01234567, 0x89abcdef, v);
+    REQUIRE(words.size() == (WIDTH_DATA > 32 ? 4 : 3));
+    CHECK(words[0] == 0x01234567);
+    CHECK(words[1] == 0x89abcdef);
+    CHECK(words.back() == uint32_t(v));
+    if constexpr (WIDTH_DATA > 32)
+      CHECK(words[2] == uint64_t{v} >> 32);
+    size_t index = 2, available = 0;
+    bus_t word = 0;
+    const auto decoded = readback_detail::read_fifo_field<value_t, Sample::words*32>(
+      word, available, [&]() { return words.at(index++); });
+    CHECK(decoded == v);
+    CHECK(index == words.size());
+  }
+}
+
+TEST_CASE("wide values survive binary files, MMIO and the web interface") {
+  Sequence seq;
+  seq.push_back(el(1, DATA_MASK));
+  std::ostringstream out(std::ios::binary);
+  seq.write_binary(out, false);
+  CHECK(out.str().size() == PPBF_HEADER_SIZE + WIDTH_TOTAL/8);
+  CHECK(compare(roundtrip_binary(seq).first, seq));
+  uint32_t regs[3] = {0, 123, 0};
+  loc low(reinterpret_cast<uintptr_t>(regs));
+  write_sample(low, 8, DATA_MASK);
+  CHECK(regs[0] == uint32_t(DATA_MASK));
+  CHECK(regs[1] == 123);
+  CHECK(regs[2] == (uint64_t{DATA_MASK} >> 32));
+  CHECK(read_sample(low, 8) == DATA_MASK);
+  StatusSnapshot status;
+  status.streamer.qout = DATA_MASK;
+  const auto literal = WIDTH_DATA > 32 ? hex8(DATA_MASK) : std::to_string(DATA_MASK);
+  const auto expected = WIDTH_DATA > 32 ? "\"" + literal + "\"" : literal;
+  CHECK(contains(status_to_json(status), "\"qout\":" + expected));
+  CHECK(parse_literal(literal, DATA_MASK) == DATA_MASK);
+  if constexpr (WIDTH_DATA < 64)
+    CHECK_THROWS(parse_literal(std::to_string(uint64_t{DATA_MASK}+1), DATA_MASK));
 }
 
 TEST_CASE("binary round-trips regular sequence exactly") {
@@ -2986,6 +3106,15 @@ TEST_CASE("spi sequence builder validates clock range before narrowing") {
     spi::SequenceBuilder builder(cfg);
     CHECK(builder.half_period_ticks() == static_cast<count_t>(max_count_t));
   }
+}
+
+TEST_CASE("spi sequence builder uses the highest configured output") {
+  spi::Config cfg;
+  cfg.bit_cs = WIDTH_DATA - 1;
+  spi::SequenceBuilder builder(cfg);
+  CHECK(builder.sequence()[0].value() == value_t{1} << (WIDTH_DATA - 1));
+  cfg.bit_cs = WIDTH_DATA;
+  CHECK_THROWS_AS(spi::SequenceBuilder{cfg}, std::invalid_argument);
 }
 
 TEST_CASE("spi sequence builder rejects merged count overflow") {

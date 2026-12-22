@@ -94,7 +94,7 @@ comb_mode comb_mode_from_string(std::string mode) {
   throw WebGuiBadRequest("Invalid combiner mode: " + mode);
 }
 
-uint32_t parse_u32_literal(std::string value) {
+uint64_t parse_literal(std::string value, uint64_t limit) {
   value = trim(stripUnderscores(value));
   if (value.empty()) {
     throw std::invalid_argument("Empty integer string");
@@ -105,10 +105,10 @@ uint32_t parse_u32_literal(std::string value) {
 
   if (containsChar(value, '\'')) {
     const auto parsed = parseVerilogInt(value);
-    if (parsed > std::numeric_limits<uint32_t>::max()) {
-      throw std::out_of_range("Integer exceeds uint32_t range");
+    if (parsed > limit) {
+      throw std::out_of_range("Integer exceeds field width");
     }
-    return static_cast<uint32_t>(parsed);
+    return parsed;
   }
 
   if (value.size() > 2 && value[0] == '0' && (value[1] == 'b' || value[1] == 'B')) {
@@ -117,20 +117,20 @@ uint32_t parse_u32_literal(std::string value) {
     }
     errno = 0;
     char *end = nullptr;
-    const auto parsed = std::strtoul(value.c_str() + 2, &end, 2);
-    if (end == value.c_str() + 2 || *end != '\0' || errno == ERANGE || parsed > std::numeric_limits<uint32_t>::max()) {
+    const auto parsed = std::strtoull(value.c_str() + 2, &end, 2);
+    if (end == value.c_str() + 2 || *end != '\0' || errno == ERANGE || parsed > limit) {
       throw std::invalid_argument("Invalid binary integer");
     }
-    return static_cast<uint32_t>(parsed);
+    return parsed;
   }
 
   errno = 0;
   char *end = nullptr;
-  const auto parsed = std::strtoul(value.c_str(), &end, 0);
-  if (end == value.c_str() || *end != '\0' || errno == ERANGE || parsed > std::numeric_limits<uint32_t>::max()) {
+  const auto parsed = std::strtoull(value.c_str(), &end, 0);
+  if (end == value.c_str() || *end != '\0' || errno == ERANGE || parsed > limit) {
     throw std::invalid_argument("Invalid integer");
   }
-  return static_cast<uint32_t>(parsed);
+  return parsed;
 }
 
 void respond_json(httplib::Response &res, const std::string &body, const int status = httplib::StatusCode::OK_200) {
@@ -177,13 +177,17 @@ std::string require_bounded_text_param(const httplib::Request &req, const char *
   return value;
 }
 
-uint32_t parse_u32_param(const httplib::Request &req, const char *name, const std::string &def = "") {
+uint64_t parse_integer_param(const httplib::Request &req, const char *name, uint64_t limit, const std::string &def = "") {
   const auto value = def.empty() ? require_param(req, name) : optional_param(req, name, def);
   try {
-    return parse_u32_literal(value);
+    return parse_literal(value, limit);
   } catch (const std::exception &) {
     throw WebGuiBadRequest(std::string("Invalid integer for ") + name + ": " + value);
   }
+}
+
+uint32_t parse_u32_param(const httplib::Request &req, const char *name, const std::string &def = "") {
+  return parse_integer_param(req, name, UINT32_MAX, def);
 }
 
 bool parse_bool_param(const httplib::Request &req, const char *name, const bool def = false) {
@@ -198,7 +202,7 @@ bool parse_bool_param(const httplib::Request &req, const char *name, const bool 
 StreamerOverrideState parse_streamer_override_request(const httplib::Request &req) {
   StreamerOverrideState state;
   state.enabled = parse_bool_param(req, "override_enabled");
-  state.value = parse_u32_param(req, "override_value", "0x0");
+  state.value = parse_integer_param(req, "override_value", DATA_MASK, "0x0");
   return state;
 }
 
@@ -235,10 +239,10 @@ CombinerRequest parse_combiner_request(const httplib::Request &req) {
 
   auto parse_port = [&](const std::string &prefix) {
     PortState state;
-    state.invert = parse_u32_param(req, (prefix + "_invert").c_str());
-    state.mask = parse_u32_param(req, (prefix + "_mask").c_str());
+    state.invert = parse_integer_param(req, (prefix + "_invert").c_str(), DATA_MASK);
+    state.mask = parse_integer_param(req, (prefix + "_mask").c_str(), DATA_MASK);
     state.force_enabled = parse_bool_param(req, (prefix + "_force_enabled").c_str());
-    state.force_value = parse_u32_param(req, (prefix + "_force_value").c_str());
+    state.force_value = parse_integer_param(req, (prefix + "_force_value").c_str(), DATA_MASK);
     return state;
   };
 

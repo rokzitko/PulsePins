@@ -18,7 +18,10 @@ reg clk;
 initial clk = 0;
 always #0.5 clk = ~clk;
 
-reg [31:0] d;
+`ifndef PP_DATA_WIDTH
+`define PP_DATA_WIDTH 32
+`endif
+reg [`PP_DATA_WIDTH-1:0] d;
 reg valid;
 
 reg [3:0] avs_s0_address;
@@ -28,7 +31,7 @@ wire [31:0] avs_s0_readdata;
 reg [31:0] avs_s0_writedata;
 logic [15:0] checked_instruments = 0;
 
-counter_if dut (
+counter_if #(.width_data(`PP_DATA_WIDTH)) dut (
   .clk,
   .reset,
   .d,

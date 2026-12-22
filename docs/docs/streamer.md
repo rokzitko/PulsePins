@@ -89,7 +89,7 @@ This split is one of the most important maintenance facts in the subsystem: the 
 
 The supported operations are defined by the control-bit layout and operation enum in [`config.vh`]({{ source_file("ip/streamer/config.vh") }}). These include direct loads, bitwise updates, replay-related control, retrigger behavior, and PRNG-backed output generation.
 
-The decoder applies a relative operation once, on the first sample of a run, using the last emitted value or the configured initial value. A PRNG run consumes one registered random word per emitted sample. Stalls hold the pending word, and a relative operation after a PRNG run uses the last random word actually emitted. Logical shifts by 32 or more produce zero.
+The decoder applies a relative operation once, on the first sample of a run, using the last emitted value or the configured initial value. A PRNG run consumes one registered random word per emitted sample. Stalls hold the pending word, and a relative operation after a PRNG run uses the last random word actually emitted. Logical shifts by `WIDTH_DATA` or more produce zero.
 
 Both features are enabled by default. For a smaller build, uncomment either or both defines in `ip/streamer/config.vh` and rebuild `pulsepins.rbf`:
 
@@ -253,6 +253,7 @@ Read-side registers:
 | `ST_INF1_*`, `ST_INF2_*`, `ST_OUTF_*` | `8`-`19` | FIFO traffic counters |
 
 The addresses above are register word indices as used by the integrated Avalon-MM interface.
+For 48- and 64-bit samples, see the [paired register protocol](details.md#streamer-control-registers) for word indices 20 and 21.
 
 Readback registers that observe `streamer_clk` state (`IF_STATUS`, `QOUT`, `QOUT_STREAMER`,
 `CRC32`, `GATING_R`, trigger input visibility, and output-FIFO read counters) return synchronized

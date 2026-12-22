@@ -60,52 +60,20 @@ initial begin
   input_valid <= 0;
 
   #10
-  input_data <= { 32'b0011, 32'b0, 32'b00000001_00000001 }; // trigger: 'b11 (trigger, final), mask, pattern
+  input_data <= { 32'b0011, 32'b0, WIDTH_DATA'(16'h0101) }; // trigger: 'b11 (trigger, final), mask, pattern
+  input_valid <= 1;
+  for (int i = 1; i <= 6; i++)
+    #1 input_data <= { 32'h0, 32'h1, WIDTH_DATA'(32'h12345670 + i) };
+  #1
+  input_data <= { 32'b1_0000_0000_0000_0000, 32'h1, {WIDTH_DATA{1'b1}} }; // retrig
   input_valid <= 1;
   #1
-  input_data <= { 32'h0, 32'h1, 32'h12345671 };
+  input_data <= { 32'b0011, 32'b0, WIDTH_DATA'(16'h0202) }; // trigger: 'b11 (trigger, final), mask, pattern
   input_valid <= 1;
+  for (int i = 1; i <= 6; i++)
+    #1 input_data <= { 32'h0, 32'h1, WIDTH_DATA'(32'h87654320 + i) };
   #1
-  input_data <= { 32'h0, 32'h1, 32'h12345672 };
-  input_valid <= 1;
-  #1
-  input_data <= { 32'h0, 32'h1, 32'h12345673 };
-  input_valid <= 1;
-  #1
-  input_data <= { 32'h0, 32'h1, 32'h12345674 };
-  input_valid <= 1;
-  #1
-  input_data <= { 32'h0, 32'h1, 32'h12345675 };
-  input_valid <= 1;
-  #1
-  input_data <= { 32'h0, 32'h1, 32'h12345676 };
-  input_valid <= 1;
-  #1
-  input_data <= { 32'b1_0000_0000_0000_0000, 32'h1, 32'hffffffff }; // retrig
-  input_valid <= 1;
-  #1
-  input_data <= { 32'b0011, 32'b0, 32'b00000010_00000010 }; // trigger: 'b11 (trigger, final), mask, pattern
-  input_valid <= 1;
-  #1
-  input_data <= { 32'h0, 32'h1, 32'h87654321 };
-  input_valid <= 1;
-  #1
-  input_data <= { 32'h0, 32'h1, 32'h87654322 };
-  input_valid <= 1;
-  #1
-  input_data <= { 32'h0, 32'h1, 32'h87654323 };
-  input_valid <= 1;
-  #1
-  input_data <= { 32'h0, 32'h1, 32'h87654324 };
-  input_valid <= 1;
-  #1
-  input_data <= { 32'h0, 32'h1, 32'h87654325 };
-  input_valid <= 1;
-  #1
-  input_data <= { 32'h0, 32'h1, 32'h87654326 };
-  input_valid <= 1;
-  #1
-  input_data <= { 32'h4, 32'h1, 32'hffffffff }; // final
+  input_data <= { 32'h4, 32'h1, {WIDTH_DATA{1'b1}} }; // final
   input_valid <= 1;
   #1
   input_valid <= 0;
@@ -126,11 +94,11 @@ end
 
 initial begin
   #87;
-  #1step;
-  assert(dut.fifo0.q == 32'h87654326) else $fatal;
+  #1ps;
+  assert(dut.fifo0.q == WIDTH_DATA'(32'h87654326)) else $fatal;
   boundary_checks++;
   #1;
-  assert(dut.fifo0.q == 32'hffffffff) else $fatal;
+  assert(dut.fifo0.q == '1) else $fatal;
   boundary_checks++;
 end
 
@@ -146,7 +114,9 @@ initial begin
   $display("SUCCESS");
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
+`ifndef IVERILOG
   $set_coverage_db_name("run_st_5a.ucdb");
+`endif
   $finish;
 end
 

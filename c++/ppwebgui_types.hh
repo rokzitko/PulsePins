@@ -14,10 +14,10 @@
 #include "options.hh"
 
 struct PortState {
-  uint32_t invert = 0;
-  uint32_t mask = 0;
+  value_t invert = 0;
+  value_t mask = 0;
   bool force_enabled = false;
-  uint32_t force_value = 0;
+  value_t force_value = 0;
 };
 
 struct WebGuiBadRequest : std::runtime_error {
@@ -26,13 +26,13 @@ struct WebGuiBadRequest : std::runtime_error {
 
 struct StreamerOverrideState {
   bool enabled = false;
-  uint32_t value = 0;
+  value_t value = 0;
 };
 
 struct StreamerState {
   uint32_t status_raw = 0;
-  uint32_t qout = 0;
-  uint32_t qout_streamer = 0;
+  value_t qout = 0;
+  value_t qout_streamer = 0;
   StreamerOverrideState override_state;
 };
 

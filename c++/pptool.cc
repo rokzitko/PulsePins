@@ -39,6 +39,10 @@ bool exit_flag = false; // for handling exit requests when waiting (-wait)
 int main(int argc, char *argv[])
 {
   try {
+    // HostRuntime changes trigger, clock and meter state even without options.
+    if (get_program_name(argc, argv) == "ppinfo")
+      return ppinfo(argc, argv);
+
     HostRuntime rt(argc, argv, version);
     auto &progname = rt.progname;
     auto &input = rt.input;
@@ -108,7 +112,7 @@ int main(int argc, char *argv[])
       }
     } else {
       std::cerr << "Unknown program name: " << progname << "\n";
-      std::cerr << "Available modes:";
+      std::cerr << "Available modes: ppinfo";
       for (auto const& [name, _] : actions)
         std::cerr << " " << name;
       std::cerr << "\n";

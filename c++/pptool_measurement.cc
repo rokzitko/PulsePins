@@ -23,6 +23,8 @@
 #include <utility>
 
 #include "pptool_commands.hh"
+#include "ppinfo.hh"
+#include "socal/alt_rstmgr.h"
 #include "address_map.hh"
 #include "counter.hh"
 #include "delay.hh"
@@ -480,7 +482,7 @@ int pphelloworld(FPGA &fpga, const InputParser &input, const Verbosity &v)
 {
   streamer s(input, fpga);
   Sequence seq;
-  seq.push_back(el(500, ~0).store(0));
+  seq.push_back(el(500, DATA_MASK).store(0));
   seq.push_back(el(500, 0).store(1));
   seq.push_back(el(Replay{}, 0, 2));
   if (v.veryverbose)
@@ -492,6 +494,102 @@ int pphelloworld(FPGA &fpga, const InputParser &input, const Verbosity &v)
   if (rc != RC_OK)
     return rc;
   std::cout << "All outputs are now toggling with frequency f_clk/1000." << std::endl;
+  return RC_OK;
+}
+
+static void report_ppinfo_clocks(mm &h2f) {
+  freq_meter meter(h2f, address_map::h2f::freq_meter_0, false, freq_meter::Setup::observe);
+  if (meter.get_n_ch() != 4)
+    throw std::runtime_error("PulsePins expects exactly 4 frequency-meter channels.");
+  if (!meter.enabled()) {
+    std::cout << "Frequency meter: disabled\n";
+    return;
+  }
+  std::cout << "Last meter readings (gate " << meter.get_gate_len() << " ticks):\n"
+            << "  core_clk      " << meter.read_freq_str(METER_CORE_CLK) << '\n'
+            << "  streamer_clk  " << meter.read_freq_str(METER_STREAMER_CLK) << '\n'
+            << "  int_clk       " << meter.read_freq_str(METER_INT_CLK) << '\n'
+            << "  ext_clk       " << meter.read_freq_str(METER_EXT_CLK) << '\n';
+}
+
+int ppinfo(int argc, char *argv[]) {
+  constexpr auto usage =
+    "Usage: ppinfo [-v | -vv | -vvv] [-h | --help]\n"
+    "Read the running FPGA data width, ABI and timestamp and compare with the software.\n"
+    "  -v, --verbose  Add build details, I/O capabilities and element sizes\n"
+    "  -vv            Add clock, output and elapsed-time status\n"
+    "  -vvv           Add raw register values\n"
+    "Exit status 4 indicates an FPGA ID or ABI mismatch.\n";
+  PpInfoOptions opts;
+  for (int i = 1; i < argc; ++i) {
+    if (!opts.add(argv[i])) {
+      std::cerr << "ppinfo: unknown argument: " << argv[i] << '\n' << usage;
+      return RC_INVALID_ARG;
+    }
+  }
+  if (opts.help) {
+    std::cout << usage;
+    return RC_OK;
+  }
+
+  std::cout << "Software: PulsePins " << VERSION << ", " << WIDTH_DATA << "-bit, ABI " << FPGA_ABI << '\n';
+  // Check HPS-side status before attempting any potentially stalling Avalon reads.
+  constexpr auto ro = mm::Access::read_only;
+  mm manager(ALT_FPGAMGR_BASE, ALT_FPGAMGR_RANGE, "fpgamgr", ro);
+  const Verbosity quiet{false};
+  const MGR mgr(manager, quiet);
+  const auto status = mgr.status();
+  if (ALT_FPGAMGR_STAT_MOD_GET(status) != ALT_FPGAMGR_STAT_MOD_E_USERMOD)
+    throw std::runtime_error("FPGA is not in user mode");
+  mm reset(ALT_RSTMGR_OFST, 0x1000, "rstmgr", ro);
+  const auto bridges = reset.get_loc(ALT_RSTMGR_BRGMODRST_OFST).read();
+  if (ALT_RSTMGR_BRGMODRST_LWH2F_GET(bridges))
+    throw std::runtime_error("Lightweight FPGA bridge is in reset");
+  wait_for_pll_lock([&mgr] { return mgr.gpio_read(); }, false);
+
+  // The ID, PIO and meter registers all fit in the first 64 KiB of each bridge.
+  constexpr std::uintptr_t register_span = 0x10000;
+  mm lw(LWHPSFPGA_OFST, register_span, "lw", ro);
+  sysid system_id(lw, address_map::lw::sysid.base);
+  sysid design(lw, address_map::lw::sysid_qsys_0.base);
+  if (system_id.get_id() != SYSID_ID || design.get_id() != tidbit || SYSID_QSYS_0_ID != tidbit) {
+    std::cerr << "ppinfo: FPGA ID mismatch: system " << system_id.get_id() << " (expected " << SYSID_ID
+              << "), design " << design.get_id() << " (expected " << tidbit << ")\n";
+    return RC_ERROR_CHECK;
+  }
+  sysid abi(lw, address_map::lw::sysid_qsys_1.base);
+  const int rc = report_ppinfo_identity(std::cout, opts.verbosity, abi.get_id(), system_id.get_timestamp());
+  if (rc != RC_OK || opts.verbosity < 2)
+    return rc;
+
+  const auto gp_in = mgr.gpio_read();
+  const auto gp_out = mgr.gpio_out_read();
+  const auto mode = FPGA::clock_mode_readback_from_status(gp_in);
+  const auto select = gp_out & 3U;
+  const auto cfg = lw.get_loc(address_map::lw::pio_cfg.base).read();
+  const auto elapsed = lw.get_loc(address_map::lw::pio_elapsed.base).read();
+  std::cout << "Clock mode: " << FPGA::clock_mode_readback_name(mode);
+  if (mode == 4)
+    std::cout << ", selector " << select << " ("
+              << (select == ch_int ? "internal" : select == ch_ext ? "external" : "invalid") << ')';
+  std::cout << "\nPLL lock: core " << (gp_in & 1 ? "yes" : "no")
+            << ", internal " << (gp_in & 2 ? "yes" : "no") << ", external " << (gp_in & 4 ? "yes" : "no")
+            << "\nOutput enable: " << (cfg & 1 ? "on" : "off")
+            << "\nElapsed since reset: " << elapsed << " s\n";
+
+  if (ALT_RSTMGR_BRGMODRST_H2F_GET(bridges))
+    throw std::runtime_error("HPS-to-FPGA bridge is in reset");
+  mm h2f(HPSFPGA_OFST, register_span, "h2f", ro);
+  sysid h2f_id(h2f, address_map::h2f::sysid_h2f.base);
+  if (h2f_id.get_id() != SYSID_H2F_ID) {
+    std::cerr << "ppinfo: H2F ID mismatch: " << h2f_id.get_id() << " (expected " << SYSID_H2F_ID << ")\n";
+    return RC_ERROR_CHECK;
+  }
+  report_ppinfo_clocks(h2f);
+  if (opts.verbosity >= 3)
+    std::cout << std::hex << "SYSID: LW=0x" << system_id.get_id() << " H2F=0x" << h2f_id.get_id()
+              << "\nFPGA manager: status=0x" << status << " gp_in=0x" << gp_in << " gp_out=0x" << gp_out
+              << "\npio_cfg=0x" << cfg << std::dec << '\n';
   return RC_OK;
 }
 

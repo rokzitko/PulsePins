@@ -3,5 +3,6 @@
 set -e
 source "$(dirname "$0")/defs.sh"
 
-# Max size that still fits the input FIFO buffers
-pptest 8 -c 120000 -v 3381 -check -dump-converted
+# Fill the input buffers, reserving one element for the terminator.
+runs=$(python3 -c 'import pp; print(pp.max_size - 1)')
+pptest 8 -c 120000 -v "$runs" -check -dump-converted

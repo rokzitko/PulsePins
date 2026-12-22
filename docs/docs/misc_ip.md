@@ -32,7 +32,7 @@ More detail:
 
 * [`activity_monitor.sv`]({{ source_file("ip/misc/activity_monitor.sv") }}) blinks an output when the observed signal has changed recently; the same file also contains `presence_detector_async_posedge` for true asynchronous positive edges and `presence_detector_sync_pulse` for pulses already synchronous to the detector clock
 * [`heartbeat.sv`]({{ source_file("ip/misc/heartbeat.sv") }}) generates a repeated double-pulse heartbeat pattern from a single input clock
-* [`crc32.sv`]({{ source_file("ip/misc/crc32.sv") }}) implements a streaming reflected CRC-32 over 32-bit words with one word consumed per clock and a valid pulse aligned to the registered result; see [CRC32 integrity checks](readback.md#crc32-integrity-checks) for how the value is used by software
+* [`crc32.sv`]({{ source_file("ip/misc/crc32.sv") }}) implements a streaming reflected CRC-32 over one logical sample per clock with a valid pulse aligned to the registered result; see [CRC32 integrity checks](readback.md#crc32-integrity-checks)
 
 ### Signal-generation helpers
 
@@ -46,7 +46,7 @@ More detail:
 * [`rand_signal_gen.sv`]({{ source_file("ip/misc/rand_signal_gen.sv") }}) generates pseudo-random test activity including baseline flips, short glitches, and multi-segment bursts, with pausing controlled by its local `oe` input
 * [`tik.sv`]({{ source_file("ip/misc/tik.sv") }}) is a compact periodic pulse generator that asserts once every configured number of cycles
 * [`level_to_pulse.v`]({{ source_file("ip/misc/level_to_pulse.v") }}) contains several level-to-pulse converters, including variants with extra delay and built-in synchronizer stages
-* [`endianness.sv`]({{ source_file("ip/misc/endianness.sv") }}) contains a 96-bit byte-order swapper used where fixed-layout word packing needs explicit reordering
+* [`endianness.sv`]({{ source_file("ip/misc/endianness.sv") }}) swaps bytes within each 32-bit word of a 96- or 128-bit transport element
 
 ### Notes for developers
 

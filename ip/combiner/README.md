@@ -5,6 +5,7 @@ This directory and its sibling combiner blocks contain the late-stage routing lo
 ## Main files
 
 - `combiner/combiner.sv` - registered output-data combiner used in the timed datapath
+- `combiner/combiner_registers.vh` - common output register bank
 - `combiner_comb/combiner_comb.sv` - purely combinational output-data variant
 - `combiner_trig/combiner_trig.sv` - trigger-group combiner
 
@@ -27,10 +28,10 @@ The first datapath register applies the previous force/bias and the mask
 being committed at that edge. The second uses the committed mode and output
 controls. This preserves the two-stage latency even during live writes.
 `PRECOMMIT_MASK` limits the preview after the two request flops to the
-128 input mask bits. The combiner always accepts and registers the masked
+`4*WIDTH` input mask bits. The combiner always accepts and registers the masked
 inputs on the commit edge. All other fields use the mailbox's committed
 register directly, retaining the previous force and bias on that edge.
-Runtime timing checks bound the complete paths to the 128 masked input bits.
+Runtime timing checks bound the complete paths to all masked input bits.
 The mask qualifies the live-input enable and bias separately, in parallel
 with selecting the streamer word. The input register captures their XOR.
 
@@ -55,6 +56,11 @@ All combiner variants expose the same small Avalon-MM model:
 - inversion registers for each input and the output
 - mask registers for each input and the output
 - value registers for each input and the output
+
+At 48 and 64 bits, each output-combiner data register has a high word
+16 word addresses above its low word. Write high then low to commit both
+parts; read low then high to retrieve one snapshot. Trigger registers
+and configuration words still take a single transfer.
 
 This model is mirrored on the HPS side by `c++/combiner.hh`, `c++/qout.hh`, and `c++/trigger.hh`.
 

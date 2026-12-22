@@ -5,10 +5,13 @@
 // latency is more important than clocked datapath boundaries.
 // Architectural overview lives in `ip/combiner/README.md` and `docs/docs/combiner.md`.
 
+`ifndef PP_DATA_WIDTH
+`define PP_DATA_WIDTH 32
+`endif
 module combiner_comb #(
- parameter int WIDTH = 32
+ parameter int WIDTH = `PP_DATA_WIDTH
 )(
- input  wire [3:0]       avs_s0_address,
+ input  wire [(WIDTH > 32 ? 5 : 4)-1:0] avs_s0_address,
  input  wire             avs_s0_read,
  output reg  [31:0]      avs_s0_readdata,
  input  wire             avs_s0_write,
@@ -71,93 +74,9 @@ logic [WIDTH-1:0] inverto, invert1, invert2, invert3, invert4; // inversion patt
 logic [WIDTH-1:0] masko, mask1, mask2, mask3, mask4;           // filter masks
 logic [WIDTH-1:0] valueo, value1, value2, value3, value4;      // override values
 
-// Avalon MM port addresses
-`define C_CFG    4'b0000
-
-`define C_INVo   4'b0001
-`define C_INV1   4'b0100
-`define C_INV2   4'b0101
-`define C_INV3   4'b0110
-`define C_INV4   4'b0111
-
-`define C_MASKo  4'b0010
-`define C_MASK1  4'b1000
-`define C_MASK2  4'b1001
-`define C_MASK3  4'b1010
-`define C_MASK4  4'b1011
-
-`define C_VALUEo 4'b0011
-`define C_VALUE1 4'b1100
-`define C_VALUE2 4'b1101
-`define C_VALUE3 4'b1110
-`define C_VALUE4 4'b1111
-
-// Upon reset, `in1` is passed to the output with no inversion, masking, or forcing.
-
-always_ff @(posedge clock_clk) begin
-  if (reset_reset) begin
-    cfg <= SEL1;
-    inverto <= 0;
-    invert1 <= 0;
-    invert2 <= 0;
-    invert3 <= 0;
-    invert4 <= 0;
-    masko <= ~0; // 0xFFFFFFFF
-    mask1 <= ~0;
-    mask2 <= ~0;
-    mask3 <= ~0;
-    mask4 <= ~0;
-    valueo <= 0;
-    value1 <= 0;
-    value2 <= 0;
-    value3 <= 0;
-    value4 <= 0;
-  end else if (avs_s0_write) begin
-    unique case (avs_s0_address)
-      `C_CFG:  cfg      <= avs_s0_writedata;
-      `C_INVo: inverto  <= avs_s0_writedata;
-      `C_INV1: invert1  <= avs_s0_writedata;
-      `C_INV2: invert2  <= avs_s0_writedata;
-      `C_INV3: invert3  <= avs_s0_writedata;
-      `C_INV4: invert4  <= avs_s0_writedata;
-      `C_MASKo: masko   <= avs_s0_writedata;
-      `C_MASK1: mask1   <= avs_s0_writedata;
-      `C_MASK2: mask2   <= avs_s0_writedata;
-      `C_MASK3: mask3   <= avs_s0_writedata;
-      `C_MASK4: mask4   <= avs_s0_writedata;
-      `C_VALUEo: valueo <= avs_s0_writedata;
-      `C_VALUE1: value1 <= avs_s0_writedata;
-      `C_VALUE2: value2 <= avs_s0_writedata;
-      `C_VALUE3: value3 <= avs_s0_writedata;
-      `C_VALUE4: value4 <= avs_s0_writedata;
-    endcase
-  end
-end
-
-always_ff @(posedge clock_clk) begin
-  if (reset_reset) begin
-    avs_s0_readdata <= 0;
-  end else if (avs_s0_read) begin
-    case (avs_s0_address)
-      `C_CFG:      avs_s0_readdata <= cfg;
-      `C_INVo:     avs_s0_readdata <= inverto;
-      `C_INV1:     avs_s0_readdata <= invert1;
-      `C_INV2:     avs_s0_readdata <= invert2;
-      `C_INV3:     avs_s0_readdata <= invert3;
-      `C_INV4:     avs_s0_readdata <= invert4;
-      `C_MASKo:    avs_s0_readdata <= masko;
-      `C_MASK1:    avs_s0_readdata <= mask1;
-      `C_MASK2:    avs_s0_readdata <= mask2;
-      `C_MASK3:    avs_s0_readdata <= mask3;
-      `C_MASK4:    avs_s0_readdata <= mask4;
-      `C_VALUEo:   avs_s0_readdata <= (rbo ? o : valueo);
-      `C_VALUE1:   avs_s0_readdata <= (rb1 ? in1 : value1);
-      `C_VALUE2:   avs_s0_readdata <= (rb2 ? in2 : value2);
-      `C_VALUE3:   avs_s0_readdata <= (rb3 ? in3 : value3);
-      `C_VALUE4:   avs_s0_readdata <= (rb4 ? in4 : value4);
-    endcase
-  end
-end
+logic cfg_update;
+wire [WIDTH-1:0] o_clock = o, in1_clock = in1, in2_clock = in2, in3_clock = in3, in4_clock = in4;
+`include "../combiner/combiner_registers.vh"
 
 // Apply input forcing first, then inversion.
 logic [WIDTH-1:0] x1, x2, x3, x4;
@@ -174,11 +93,11 @@ assign y2 = x2 & mask2;
 assign y3 = x3 & mask3;
 assign y4 = x4 & mask4;
 
-function automatic logic [31:0] majority4 (
- input logic [31:0] a,
- input logic [31:0] b,
- input logic [31:0] c,
- input logic [31:0] d
+function automatic logic [WIDTH-1:0] majority4 (
+ input logic [WIDTH-1:0] a,
+ input logic [WIDTH-1:0] b,
+ input logic [WIDTH-1:0] c,
+ input logic [WIDTH-1:0] d
 );
 // At each bit position: majority = 1 if at least 3 inputs are 1
 majority4 = (a & b & c) |
@@ -200,11 +119,11 @@ always_comb begin
     XNOR:    z = y1 ~^ y2 ~^ y3 ~^ y4;
     MAJ:     z = majority4(y1, y2, y3, y4);
     BLOCK8:  z = { y4[7:0], y3[7:0], y2[7:0], y1[7:0] };
-    BLOCK16: z = { y2[15:0], y1[15:0] };
+    BLOCK16: z = { y4[15:0], y3[15:0], y2[15:0], y1[15:0] };
     SUM12:   z = y1+y2;
     SUM1234: z = y1+y2+y3+y4;
     DIFF12:  z = y1-y2;
-    default: z = 32'b0;
+    default: z = '0;
   endcase
 end
 

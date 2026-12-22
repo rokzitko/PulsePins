@@ -48,7 +48,7 @@ module tb_chain_async;
   task automatic tick;
     @(posedge clk);
     #1ps;
-    assert(!$isunknown({armed, o})) else $fatal(1, "unknown trigger status");
+    assert(!$isunknown(armed) && !$isunknown(o)) else $fatal(1, "unknown trigger status");
     assert(!(armed && o)) else $fatal(1, "trigger is both armed and active");
   endtask
 

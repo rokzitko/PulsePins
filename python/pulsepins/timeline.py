@@ -11,6 +11,11 @@ from fractions import Fraction
 from html import escape
 from typing import Dict, List, Optional, Tuple
 
+try:
+    from pp import WIDTH_DATA
+except ImportError:  # The pure-Python package also works without the native module.
+    WIDTH_DATA = 32
+
 
 class TimelineError(ValueError):
     """Raised when a timeline cannot be compiled safely."""
@@ -56,7 +61,7 @@ class Timeline:
         self,
         unit: str = "cycles",
         clock_hz: Optional[float] = None,
-        width: int = 32,
+        width: int = WIDTH_DATA,
         initial_value: int = 0,
     ):
         if unit not in self._UNIT_SECONDS:
@@ -224,7 +229,7 @@ class Timeline:
         cls,
         text: str,
         clock_hz: Optional[float] = None,
-        width: int = 32,
+        width: int = WIDTH_DATA,
         initial_value: int = 0,
     ):
         """Import browser Timeline Composer draft JSON text."""
@@ -241,7 +246,7 @@ class Timeline:
         cls,
         draft,
         clock_hz: Optional[float] = None,
-        width: int = 32,
+        width: int = WIDTH_DATA,
         initial_value: int = 0,
     ):
         """Import a browser Timeline Composer draft dictionary."""
@@ -288,7 +293,7 @@ class Timeline:
         text: str,
         unit: str = "cycles",
         clock_hz: Optional[float] = None,
-        width: int = 32,
+        width: int = WIDTH_DATA,
         initial_value: int = 0,
     ):
         """Import browser Timeline Composer CSV text.

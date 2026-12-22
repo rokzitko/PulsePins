@@ -11,7 +11,9 @@ The architecture is intentionally layered so command-line tools, tests, and bind
 
 The main entry point is [`c++/pptool.cc`]({{ source_file("c++/pptool.cc") }}).
 
-At startup it:
+The [ppinfo](ppinfo.md) handler runs before `HostRuntime` construction. It opens each `mm` mapping with `mm::Access::read_only` and uses `freq_meter::Setup::observe` to read the current gate length and results without restarting the meter. `freq_meter::enabled()` reports whether the meter is running.
+
+For other commands, `pptool`:
 
 1. builds a shared `HostRuntime` from [`host_runtime.hh`]({{ source_file("c++/host_runtime.hh") }})
 2. that runtime parses common options, applies the shared runtime settings, constructs the single `FPGA` object, and performs the startup frequency-meter report
@@ -54,6 +56,10 @@ Trigger configuration follows a similar split:
 * [`trigger_int.hh`]({{ source_file("c++/trigger_int.hh") }}) and [`trigger_ext.hh`]({{ source_file("c++/trigger_ext.hh") }}) expose the direct software-driven and observed trigger PIO paths
 
 ### Data types for sequence representation
+
+[`DataTraits<W>`]({{ source_file("c++/data_width.hh") }}) selects a single sample representation at compile time. `value_t` is `uint32_t` for 16, 24 and 32 bits and `uint64_t` for 48 and 64 bits. `control_t` and `count_t` remain `uint32_t`. This keeps one concrete element type per executable and avoids a runtime type tag or dispatch on each sample.
+
+Use `Sample::checked(raw)` before narrowing an unsigned 64-bit input. `DATA_MASK` is the maximum sample value and masks computed results to `WIDTH_DATA` bits. `Sample::pack(control, count, value)` produces `WORDS_TOTAL` bus words; `BYTES_TOTAL` is the padded DMA stride. The [binary file representation](sequence_format.md#representation-fidelity) uses the logical sample width. Use the `streamer_control` and output combiner accessors for [paired registers](details.md#streamer-control-registers).
 
 The C++ sequence model mirrors the encoded data consumed by the streamer core. The core types are defined in [`elements.hh`]({{ source_file("c++/elements.hh") }}) and [`sequence.hh`]({{ source_file("c++/sequence.hh") }}); the canonical user-facing grammar is documented in [PulsePins text sequence format](sequence_format.md).
 

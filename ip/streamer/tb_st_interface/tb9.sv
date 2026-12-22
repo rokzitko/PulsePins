@@ -23,7 +23,7 @@ initial begin
   #5 reset <= 1'b0;
 end
 
-wire [95:0] asi_data;
+wire [WIDTH_TRANSPORT-1:0] asi_data;
 wire        asi_valid;
 wire        asi_ready;
 wire        src_sop;
@@ -43,7 +43,7 @@ logic gate_in;
 
 wire trigger_armed;
 wire trigger_activated;
-wire [31:0] qout;
+wire [WIDTH_DATA-1:0] qout;
 wire qout_valid;
 wire qout_strobe;
 wire strobe_enable;
@@ -79,7 +79,7 @@ st_interface dut (
 );
 
 avalon_st_source_bfm #(
-  .AVALON_ST_DATA_WIDTH(96)
+  .AVALON_ST_DATA_WIDTH(WIDTH_TRANSPORT)
 ) src_bfm (
   .clk,
   .reset,
@@ -115,7 +115,7 @@ integer stopped_samples;
 int stopped_cycles_checked = 0, active_stop_requests = 0;
 always @(posedge clk) if (!reset && avs_s0_write && avs_s0_address == IF_CTRL &&
                          avs_s0_writedata[0] && dut.st0.stream_active) active_stop_requests++;
-logic [31:0] stopped_qout;
+logic [WIDTH_DATA-1:0] stopped_qout;
 integer fh;
 
 always @(posedge streamer_clk) begin
@@ -169,14 +169,14 @@ initial begin
   assert(done == 1'b0) else $fatal(1, "stream completed while stop was asserted");
   assert(buffer_error == 1'b0) else $fatal(1, "unexpected buffer_error while stopped");
   assert(dut.streamer_idle == 1'b0) else $fatal(1, "stopped unfinished stream looked idle");
-  assert(qout != 32'ha5a5_a5a5) else $fatal(1, "pending override committed while stream was stopped");
+  assert(qout != WIDTH_DATA'(32'ha5a5_a5a5)) else $fatal(1, "pending override committed while stream was stopped");
 
   avmm_write(IF_CTRL, 32'h00000020); // release stop, keep qout_select pending
   wait(dut.stop_streamer == 1'b0);
   wait(done);
   assert(buffer_error == 1'b0) else $fatal(1, "unexpected buffer_error after stop release");
   repeat (80) @(posedge streamer_clk);
-  assert(qout == 32'ha5a5_a5a5) else $fatal(1, "pending override did not commit after drain");
+  assert(qout == WIDTH_DATA'(32'ha5a5_a5a5)) else $fatal(1, "pending override did not commit after drain");
   assert(sample_idx == 144) else $fatal(1, "sample count mismatch");
   tb_require_scenario("stop_requested_during_playback", active_stop_requests);
   tb_require_scenario("stopped_midstream", stopped_samples > 0 && stopped_samples < 144);
@@ -188,7 +188,9 @@ initial begin
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
 `ifndef VERILATOR
+`ifndef IVERILOG
   $set_coverage_db_name("run_st_if_9.ucdb");
+`endif
 `endif
   $finish;
 end

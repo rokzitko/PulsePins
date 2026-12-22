@@ -2,6 +2,8 @@
 
 pptrig is a tool for troubleshooting the triggering.
 
+On the [48-bit DE10-Nano](de10_nano_reference.md#48-bit-output-map), only external inputs 0–3 are available. The enable, force and reset lines are unchanged. The logical trigger pattern and mask remain eight bits wide.
+
 Command line switches for setting the trigger:
 
 * ``-trig_int``: use internal trigger signals (generated using a PIO under software control)

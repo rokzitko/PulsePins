@@ -36,8 +36,12 @@ module avalon_st_source_bfm #(
   endtask
 
   // Set fields for the next single-beat transaction
-  task set_transaction_data(input logic [AVALON_ST_DATA_WIDTH-1:0] d);
-    tr_data = d;
+  // Directed tests supply byte-swapped control, count and low word.
+  task set_transaction_data(input logic [95:0] d, input logic [31:0] high = 0);
+    if (AVALON_ST_DATA_WIDTH == 128)
+      tr_data = {d[95:32], high, d[31:0]};
+    else
+      tr_data = d;
   endtask
   task set_transaction_sop(input bit v); tr_sop = v; endtask
   task set_transaction_eop(input bit v); tr_eop = v; endtask
@@ -45,7 +49,7 @@ module avalon_st_source_bfm #(
   // Push one transaction: assert valid until ready is seen on a clock edge
   task push_transaction();
     // Apply on next clock edge
-    @(posedge clk iff !reset);
+    do @(posedge clk); while (reset);
     src_data  <= tr_data;
     src_sop   <= tr_sop;
     src_eop   <= tr_eop;

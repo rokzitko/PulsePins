@@ -1,6 +1,6 @@
 // Purpose: Avalon-ST ingress endianness/word-order test.
 //
-// Verifies that the software-visible 96-bit transport order is mapped into the internal
+// Verifies that the software-visible transport order is mapped into the internal
 // `control/counter/data` layout expected by the streamer wrapper.
 // Endianness test
 // Rok Zitko, 2025
@@ -26,7 +26,7 @@ initial begin
 end
 
 // DUT ports
-wire [95:0] asi_data;
+wire [WIDTH_TRANSPORT-1:0] asi_data;
 wire        asi_valid;
 wire        asi_ready;
 
@@ -47,7 +47,7 @@ st_interface dut (
 
 // Instantiate Avalon-ST Source BFM
 avalon_st_source_bfm #(
-  .AVALON_ST_DATA_WIDTH(96)
+  .AVALON_ST_DATA_WIDTH(WIDTH_TRANSPORT)
 ) src_bfm (
   .clk,
   .reset,
@@ -73,7 +73,7 @@ initial begin
 
 //                                  control   counter  data
     // Short counters let both words leave the ingress FIFO within this test.
-    src_bfm.set_transaction_data(96'h12345678_02000000_abcdefaa);
+    src_bfm.set_transaction_data(96'h12345678_02000000_abcdefaa, 32'h10203040);
     src_bfm.set_transaction_sop(1);
     src_bfm.set_transaction_eop(1);
     src_bfm.push_transaction();
@@ -87,8 +87,8 @@ end
 
 // Check all mapped bits on acceptance and again when the ingress FIFO delivers
 // each word. Correct mapping alone must not hide missing or duplicated delivery.
-localparam logic [95:0] EXPECTED_FIRST = 96'h78563412_00000002_aaefcdab;
-localparam logic [95:0] EXPECTED_SECOND = 96'h44332211_00000003_eeeeeeee;
+localparam logic [WIDTH_TOTAL-1:0] EXPECTED_FIRST = {32'h78563412, 32'd2, WIDTH_DATA'(64'h40302010aaefcdab)};
+localparam logic [WIDTH_TOTAL-1:0] EXPECTED_SECOND = {32'h44332211, 32'd3, WIDTH_DATA'(32'heeeeeeee)};
 int transfers = 0;
 int delivered = 0;
 always @(posedge clk) begin
@@ -124,7 +124,9 @@ initial begin
   $display("SUCCESS");
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
+`ifndef IVERILOG
   $set_coverage_db_name("run_st_if_1.ucdb");
+`endif
   $finish;
 end
 

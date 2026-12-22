@@ -1,12 +1,12 @@
 # DE10-Nano signal reference
 
-This page describes the board-facing signals in the released 32-bit DE10-Nano design. The assignments in [`pulsepins.sv`]({{ source_file("pulsepins.sv") }}) and [`pulsepins.qsf`]({{ source_file("pulsepins.qsf") }}) are authoritative; use the Terasic DE10-Nano documentation for physical header pin numbers and board-level electrical limits.
+The diagram and base table describe the released 32-bit DE10-Nano design. For the 48-bit build, apply the [changes below](#48-bit-output-map). [`scripts/profile.py`]({{ source_file("scripts/profile.py") }}) generates each profile's `pulsepins.qsf` from the [base assignments]({{ source_file("pulsepins.qsf") }}). Use the Terasic DE10-Nano documentation for physical header pin numbers and board-level electrical limits.
 
 ## Electrical baseline and output enable
 
 The released design uses 3.3 V LVTTL signaling on its PulsePins-facing GPIO and Arduino-header signals.
 
-The 32 main `qout` pins use bidirectional FPGA buffers. They default to high impedance while physical output enable `oe` is low, allowing the readback and counter paths to sample externally driven levels. The same `oe` also controls the bidirectional `streamer_qout_valid` and `streamer_qout_strobe` pads. When `oe` is high, PulsePins drives these signals. Avoid connecting an enabled output to another active driver.
+All `qout` pins use bidirectional FPGA buffers. They default to high impedance while physical output enable `oe` is low, allowing the readback and counter paths to sample externally driven levels. The same `oe` also controls the bidirectional `streamer_qout_valid` and `streamer_qout_strobe` pads. When `oe` is high, PulsePins drives these signals. Avoid connecting an enabled output to another active driver.
 
 Use high-impedance instrument inputs on unbuffered FPGA pins. Do not apply a direct 50 ohm scope termination unless an external driver or buffer has been designed for that load.
 
@@ -68,6 +68,19 @@ Use the numbered connector drawing above to verify orientation before attaching 
 |  | 2 |  | `PPCLK1` | reserved; unconnected in the released top-level design |
 |  | 3 |  | `PPCLK2` | reserved; unconnected in the released top-level design |
 |  | 35:4 | D[7:4] for `qout[3:0]` | `streamer_qout[31:0]` | main output bus |
+
+## 48-bit output map
+
+**Disconnect external drivers on the repurposed pins before enabling `oe`.** In particular, former trigger inputs 4–7 become data outputs and lose their FPGA weak pull-ups. The indexes below increase in the same order within each row.
+
+| Output bits | DE10-Nano GPIO indexes | 32-bit function | PP-PMOD connectors |
+| ----------- | --------------------- | --------------- | ------------------ |
+| 0–31 | GPIO1[4–35] | `qout[0–31]` | J3–J6 |
+| 32–39 | GPIO0[28–35] | AUX[0–7] | J12 |
+| 40–43 | GPIO0[22–25] | `GPI0GPIO22` through `GPI0GPIO25` | J23, J24, J28, J29 |
+| 44–47 | GPIO0[18–21] | external trigger inputs 4–7 | J7 |
+
+External trigger inputs 0–3 remain on GPIO0[14–17]. Enable, force, reset, gate and I2C retain their assignments. The logical trigger pattern and mask are still eight bits wide. Absent physical sources are excluded from AND and OR combinations, including after inversion. AUX I/O and AUX timestamp capture are unavailable.
 
 ## Arduino header
 

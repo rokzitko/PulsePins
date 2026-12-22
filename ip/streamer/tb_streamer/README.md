@@ -1,7 +1,7 @@
 # Additional streamer regressions
 
 * `test14`: standalone decoder against the offline model in
-  `../decoder_reference.svh`. All eleven operations, shift amounts 0–32,
+  `../decoder_reference.svh`. All eleven operations, shift amounts 0 through `WIDTH_DATA + 1`,
   zero-length runs, PRNG/relative-operation composition, randomized stalls and
   reset/reload during a run are checked. A 256-record burst checks for one
   accepted input and one output per cycle after initial load, including PRNG

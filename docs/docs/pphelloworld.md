@@ -2,9 +2,9 @@
 
 `pphelloworld` is the smallest built-in live output-toggle smoke test.
 
-It programs a two-state repeating sequence that toggles all output bits between `0xffffffff` and `0x00000000`.
+It programs a two-state repeating sequence that toggles every data bit between high and low.
 
-This command is intentionally broad and continuous: it drives all 32 outputs and does not stop the FPGA replay when the process exits. Use the finite [First output](manual/first_output.md) chapter for initial wiring checks.
+This command drives every output, including [repurposed pins](de10_nano_reference.md#48-bit-output-map) on the 48-bit board. FPGA replay continues after the process exits. Use the finite [First output](manual/first_output.md) chapter for initial wiring checks.
 
 ## When to use it
 

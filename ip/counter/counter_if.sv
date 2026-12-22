@@ -130,7 +130,7 @@ assign { d_sel2, d_sel1, d_mask } = route_dst;
 wire d0 = |d_groups;
 
 logic d1, d2;
-mux32to2 mux2 (
+mux32to2 #(.WIDTH(width_data)) mux2 (
   .in(d_reg),
   .sel1(d_sel1),
   .sel2(d_sel2),

@@ -4,10 +4,15 @@
 set -euo pipefail
 
 readonly native_mhz=125
+case ${DATA_WIDTH:-32} in
+  32) abi=6 ;;
+  48) abi=1584 ;;
+  *) echo "Invalid DE10-Nano DATA_WIDTH" >&2; exit 2 ;;
+esac
 
 check_clocks() {
   awk -v core="$1" -v internal="$2" -v mode="${3:-setup}" \
-      -v native="$native_mhz" -v stamp="$PP_STAMP" -v summary="$logfile" '
+      -v native="$native_mhz" -v stamp="$PP_STAMP" -v abi="$abi" -v summary="$logfile" '
     function near(value, expected) {
       return value >= expected-0.1 && value <= expected+0.1
     }
@@ -31,7 +36,7 @@ check_clocks() {
     /^SUCCESS$/ { success=1 }
     /^Running \.\/test/ { tests++ }
     /^Bitstream timestamp:/ {
-      if ($0 != "Bitstream timestamp: " stamp ", ABI version: 6")
+      if ($0 != "Bitstream timestamp: " stamp ", ABI version: " abi)
         fail("Unexpected bitstream timestamp or ABI: " $0)
       seen++
     }

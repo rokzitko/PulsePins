@@ -6,9 +6,11 @@ module tb_readback_registers;
   logic clk = 0, qin_clk = 0, reset = 1;
   always #0.5 clk = ~clk;
   initial begin #0.17; forever #0.7 qin_clk = ~qin_clk; end
-  logic [31:0] qin = 0;
+  typedef logic [cfg::WIDTH_DATA-1:0] sample_t;
+  localparam int PADDED = cfg::WIDTH_TRANSPORT-64;
+  sample_t qin = 0;
   logic qin_valid = 0, aso_ready = 0;
-  wire [95:0] aso_data;
+  wire [cfg::WIDTH_TRANSPORT-1:0] aso_data;
   wire aso_valid;
   logic [1:0] avs_s0_address = 0;
   logic avs_s0_read = 0, avs_s0_write = 0;
@@ -17,14 +19,14 @@ module tb_readback_registers;
   rl_encoder_if dut(.clk, .reset, .qin, .qin_valid, .qin_clk, .qin_strobe(1'b0),
     .aso_data, .aso_valid, .aso_ready, .avs_s0_address, .avs_s0_read,
     .avs_s0_write, .avs_s0_writedata, .avs_s0_readdata);
-  logic [31:0] values [0:255];
-  logic [95:0] expected [0:255];
+  sample_t values [0:255];
+  logic [cfg::WIDTH_TRANSPORT-1:0] expected [0:255];
   logic [31:0] crc, got;
   int expected_count = 0, received = 0, run_length, stalled = 0;
   int sampled_inputs = 0, checked_registers = 0, checked_epochs = 0;
   logic [1:0] readback_modes = 0;
   always @(posedge qin_clk) if (!reset && qin_valid && !dut.input_reset) sampled_inputs++;
-  logic [31:0] run_value;
+  sample_t run_value;
   always @(negedge clk) aso_ready = !reset && ($urandom_range(0, 3) != 0);
   always @(posedge clk) if (!reset) begin
     if (aso_valid && !aso_ready) stalled++;
@@ -33,10 +35,10 @@ module tb_readback_registers;
       received++;
     end
   end
-  function automatic logic [31:0] crc_word(input logic [31:0] state, word);
+  function automatic logic [31:0] crc_word(input logic [31:0] state, input sample_t word);
     logic [31:0] c;
     c = state;
-    for (int bit_idx = 0; bit_idx < 32; bit_idx++)
+    for (int bit_idx = 0; bit_idx < cfg::WIDTH_DATA; bit_idx++)
       c = (c >> 1) ^ ((c[0] ^ word[bit_idx]) ? 32'hedb88320 : 32'b0);
     crc_word = c;
   endfunction
@@ -62,14 +64,14 @@ module tb_readback_registers;
       write_reg(1, mode);
       expected_count = 0; received = 0; crc = '1; run_length = 0;
       for (int n = 0; n < 256; n++) begin
-        values[n] = n % 16 < 8 ? 32'h12340000 + n/16 : $urandom();
+        values[n] = n % 16 < 8 ? 64'h89abcdef12340000 + n/16 : {$urandom(), $urandom()};
         crc = crc_word(crc, values[n]);
         if (run_length != 0 && values[n] != run_value) begin
-          expected[expected_count] = {32'b0, 32'(run_length), run_value}; expected_count++; run_length = 0;
+          expected[expected_count] = {32'b0, 32'(run_length), PADDED'(run_value)}; expected_count++; run_length = 0;
         end
         run_value = values[n]; run_length++;
       end
-      expected[expected_count] = {32'b0, 32'(run_length), run_value}; expected_count++;
+      expected[expected_count] = {32'b0, 32'(run_length), PADDED'(run_value)}; expected_count++;
       for (int n = 0; n < 256; n++) begin
         @(negedge qin_clk); qin = values[n]; qin_valid = 1;
       end

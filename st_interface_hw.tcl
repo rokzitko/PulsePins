@@ -139,7 +139,8 @@ set_interface_property avalon_streaming_sink_0 PORT_NAME_MAP ""
 set_interface_property avalon_streaming_sink_0 CMSIS_SVD_VARIABLES ""
 set_interface_property avalon_streaming_sink_0 SVD_ADDRESS_GROUP ""
 
-add_interface_port avalon_streaming_sink_0 asi_data data Input 96
+source pp_width.tcl
+add_interface_port avalon_streaming_sink_0 asi_data data Input [expr {$pp_width > 32 ? 128 : 96}]
 add_interface_port avalon_streaming_sink_0 asi_valid valid Input 1
 add_interface_port avalon_streaming_sink_0 asi_channel channel Input 1
 add_interface_port avalon_streaming_sink_0 asi_ready ready Output 1
@@ -194,7 +195,7 @@ set_interface_property conduit_end CMSIS_SVD_VARIABLES ""
 set_interface_property conduit_end SVD_ADDRESS_GROUP ""
 
 add_interface_port conduit_end streamer_clk streamer_clk Input 1
-add_interface_port conduit_end qout qout Output 32
+add_interface_port conduit_end qout qout Output $pp_width
 add_interface_port conduit_end qout_valid qout_valid Output 1
 add_interface_port conduit_end qout_strobe qout_strobe Output 1
 add_interface_port conduit_end strobe_enable strobe_enable Output 1

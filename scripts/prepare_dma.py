@@ -1,6 +1,7 @@
 """Install the PulsePins host sequencer and specialize the 24.1 mSGDMA."""
 
 import hashlib
+import os
 from pathlib import Path
 
 
@@ -34,6 +35,14 @@ HASHES = {
     "altera_merlin_address_alignment.sv": "147842ecbe2c9485b748c7b3e517beafe11ec3c5f7ab75c7ecb17a6b1b656cc1",
     "altera_merlin_burst_adapter_13_1.sv": "7b8e453c2284df3b48cb045cdb815ad9012e345ed66031820aa68fd2e8b93feb",
     "altera_avalon_sc_fifo.v": "b71ebd28aab28bd9393df54e92fada1d4b02d0c8817afca0d6d497871dcf8850",
+}
+
+# Quartus 24.1: one extra address bit at combiner_qout and four-word ST.
+WIDE_HASHES = {
+    "base_hps_mm_interconnect_3.v": "78dc7a4590fcbf6fb472670e6a39eeccd1ed79ba85cd981e7c80ed444b1b3293",
+    "base_hps_mm_interconnect_3_router.sv": "df2739775d620e81ee4e345b3a44018a1dbd1e50c45c9ef936961121e1b75627",
+    "base_hps_avalon_st_adapter.v": "fa45f94b394c0eda465b17c9fe31aca585d1dca11bdcbbda43adf49533360330",
+    "base_hps_avalon_st_adapter_data_format_adapter_0.sv": "ad6faf30d6067859d076e63691f4e3c7dbfe12095b80c68f0caab3d66a52e8f8",
 }
 
 DECISIONS = """
@@ -200,22 +209,22 @@ def completion(text):
     return text.replace(old, "  assign done = pp_done;")
 
 
-def stream_ready(text):
-    # Keep the generated ports. The twelve original states repeat the
-    # same three word positions, without byte steering or packet signals.
+def stream_ready(text, words=3):
+    # Keep the generated ports. The adapter only accepts whole 32-bit words.
     start = text.index("\n);", text.index("module base_hps_avalon_st_adapter_data_format_adapter_0 (")) + 3
-    return text[:start] + """
+    return text[:start] + f"\n   localparam integer WORDS = {words};" + """
+   localparam [1:0] LAST = WORDS-1;
    reg [1:0] pp_start, pp_phase0, pp_phase1, pp_phase;
    reg pp_valid, pp_channel;
    reg [31:0] pp_data;
-   reg [31:0] pp_first0, pp_first1, pp_second0, pp_second1;
+   reg [32*(WORDS-1)-1:0] pp_prefix0, pp_prefix1;
    wire [1:0] pp_input_phase = in_channel ? pp_phase1 : pp_phase0;
-   wire [63:0] pp_prefix = pp_channel ? {pp_first1, pp_second1} : {pp_first0, pp_second0};
+   wire [32*(WORDS-1)-1:0] pp_prefix = pp_channel ? pp_prefix1 : pp_prefix0;
    wire pp_space = out_ready || !out_valid;
 
    // Allow two clocks to initialize, as in the state RAM. Only a valid
-   // third word in the input slot can block the arrival of another word.
-   always @* in_ready = pp_start[1] && (!pp_valid || !pp_phase[1] || pp_space);
+   // final word in the input slot can block the arrival of another word.
+   always @* in_ready = pp_start[1] && (!pp_valid || pp_phase != LAST || pp_space);
    always @(posedge clk or negedge reset_n) begin
       if (!reset_n) begin
          pp_start <= 0;
@@ -236,34 +245,33 @@ def stream_ready(text):
             pp_valid <= in_valid;
             pp_data <= in_data;
             if (in_valid && !in_channel)
-               pp_phase0 <= pp_phase0[1] ? 2'd0 : pp_phase0 + 1'b1;
+               pp_phase0 <= pp_phase0 == LAST ? 2'd0 : pp_phase0 + 1'b1;
             if (in_valid && in_channel)
-               pp_phase1 <= pp_phase1[1] ? 2'd0 : pp_phase1 + 1'b1;
+               pp_phase1 <= pp_phase1 == LAST ? 2'd0 : pp_phase1 + 1'b1;
          end
          if (pp_space) begin
-            out_valid <= pp_valid && pp_phase[1];
+            out_valid <= pp_valid && pp_phase == LAST;
             out_channel <= pp_channel;
-            out_data <= pp_phase[1] ? {pp_prefix, pp_data} : 96'b0;
+            out_data <= pp_phase == LAST ? {pp_prefix, pp_data} : '0;
          end
       end
    end
 
    // Each channel retains its own partial element through arbitrary
-   // source switches. Neither slot is read before both have been written.
-   always @(posedge clk) begin
-      if (pp_valid && pp_phase == 0) begin
-         if (pp_channel)
-            pp_first1 <= pp_data;
-         else
-            pp_first0 <= pp_data;
-      end
-      if (pp_valid && pp_phase == 1) begin
-         if (pp_channel)
-            pp_second1 <= pp_data;
-         else
-            pp_second0 <= pp_data;
+   // source switches. Each slot is filled before the final word arrives.
+   genvar i;
+   generate
+   for (i = 0; i < WORDS-1; i = i+1) begin : gen_prefix
+      always @(posedge clk) begin
+         if (pp_valid && pp_phase == i) begin
+            if (pp_channel)
+               pp_prefix1[32*(WORDS-2-i) +: 32] <= pp_data;
+            else
+               pp_prefix0[32*(WORDS-2-i) +: 32] <= pp_data;
+         end
       end
    end
+   endgenerate
 endmodule
 """
 
@@ -429,7 +437,11 @@ def main():
         raise SystemExit("Recheck branch ownership for this host sequencer")
     master = SUB / "read_master.v"
     text = master.read_text()
-    for name, expected in HASHES.items():
+    hashes = HASHES.copy()
+    wide = int(os.environ.get("DATA_WIDTH", "32")) > 32
+    if wide:
+        hashes.update(WIDE_HASHES)
+    for name, expected in hashes.items():
         if hashlib.sha256((SUB / name).read_bytes()).hexdigest() != expected:
             raise SystemExit(f"Unverified DMA source or configuration: {name}. Regenerate with Quartus 24.1.")
     start = text.index("  read_burst_control the_read_burst_control (")
@@ -440,7 +452,7 @@ def main():
     burst.write_text(fixed_wrap(decisions(burst.read_text())))
     print("PulsePins parallel burst decisions:", hashlib.sha256(burst.read_bytes()).hexdigest())
     packer = SUB / "base_hps_avalon_st_adapter_data_format_adapter_0.sv"
-    packer.write_text(stream_ready(packer.read_text()))
+    packer.write_text(stream_ready(packer.read_text(), 4 if wide else 3))
     print("PulsePins input packing phases:", hashlib.sha256(packer.read_bytes()).hexdigest())
     fifo = SUB / "base_hps_avalon_st_adapter_007_timing_adapter_0_fifo.sv"
     fifo.write_text(fifo_status(fifo.read_text()))

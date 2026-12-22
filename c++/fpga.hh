@@ -209,8 +209,8 @@ public:
     pll_int(dev_lw, "pll_int", [this] { return mgr.gpio_read(); })
     {
       wait_for_pll_lock([this] { return mgr.gpio_read(); }, false);
-      trig_int.write(0);
       check_version(expected_version);
+      trig_int.write(0);
       sync_cfg_from_hardware();
     }
 
@@ -234,7 +234,7 @@ public:
   void check_version(const int expected_version, const bool verbose = false) {
     if (SYSID_QSYS_0_ID != tidbit)
       throw std::runtime_error("Host build expects a different FPGA design ID.");
-    if (SYSID_QSYS_1_ID != expected_version)
+    if (SYSID_QSYS_1_ID != FPGA_ABI || expected_version != FPGA_ABI)
       throw std::runtime_error("Host build expects a different FPGA ABI version ID.");
 
     sysid id(dev_lw,   address_map::lw::sysid.base,        SYSID_ID,        verbose, "id");
@@ -245,6 +245,7 @@ public:
 
     std::cout << "Bitstream timestamp: " << id.get_timestamp_string()
               << ", ABI version: " << std::dec << id1.get_id() << std::endl;
+    std::cout << "Data width: " << WIDTH_DATA << " bits" << std::endl;
   }
 
   static constexpr uint32_t CLOCK_MODE_READBACK_SHIFT = 7;

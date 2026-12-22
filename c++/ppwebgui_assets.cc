@@ -266,7 +266,7 @@ const char *index_html = R"HTML(<!doctype html>
           <h3>Output</h3>
           <div class="port-grid">
             <label>Invert<input name="output_invert" value="0x0"></label>
-            <label>Mask<input name="output_mask" value="0xffffffff"></label>
+            <label>Mask<input name="output_mask" required></label>
             <label>Force enabled<select name="output_force_enabled"><option value="0">false</option><option value="1">true</option></select></label>
             <label>Force value<input name="output_force_value" value="0x0"></label>
           </div>
@@ -277,7 +277,7 @@ const char *index_html = R"HTML(<!doctype html>
             <h3>Input 1</h3>
             <div class="port-grid">
               <label>Invert<input name="in1_invert" value="0x0"></label>
-              <label>Mask<input name="in1_mask" value="0xffffffff"></label>
+              <label>Mask<input name="in1_mask" required></label>
               <label>Force enabled<select name="in1_force_enabled"><option value="0">false</option><option value="1">true</option></select></label>
               <label>Force value<input name="in1_force_value" value="0x0"></label>
             </div>
@@ -286,7 +286,7 @@ const char *index_html = R"HTML(<!doctype html>
             <h3>Input 2</h3>
             <div class="port-grid">
               <label>Invert<input name="in2_invert" value="0x0"></label>
-              <label>Mask<input name="in2_mask" value="0xffffffff"></label>
+              <label>Mask<input name="in2_mask" required></label>
               <label>Force enabled<select name="in2_force_enabled"><option value="0">false</option><option value="1">true</option></select></label>
               <label>Force value<input name="in2_force_value" value="0x0"></label>
             </div>
@@ -295,7 +295,7 @@ const char *index_html = R"HTML(<!doctype html>
             <h3>Input 3</h3>
             <div class="port-grid">
               <label>Invert<input name="in3_invert" value="0x0"></label>
-              <label>Mask<input name="in3_mask" value="0xffffffff"></label>
+              <label>Mask<input name="in3_mask" required></label>
               <label>Force enabled<select name="in3_force_enabled"><option value="0">false</option><option value="1">true</option></select></label>
               <label>Force value<input name="in3_force_value" value="0x0"></label>
             </div>
@@ -304,7 +304,7 @@ const char *index_html = R"HTML(<!doctype html>
             <h3>Input 4</h3>
             <div class="port-grid">
               <label>Invert<input name="in4_invert" value="0x0"></label>
-              <label>Mask<input name="in4_mask" value="0xffffffff"></label>
+              <label>Mask<input name="in4_mask" required></label>
               <label>Force enabled<select name="in4_force_enabled"><option value="0">false</option><option value="1">true</option></select></label>
               <label>Force value<input name="in4_force_value" value="0x0"></label>
             </div>
@@ -842,7 +842,7 @@ const char *app_js = R"JS((() => {
   ]);
 
   function formatHex(value, width = 8) {
-    const normalized = Number(value) >>> 0;
+    const normalized = BigInt(value);
     return `0x${normalized.toString(16).padStart(width, '0')}`;
   }
 
@@ -904,10 +904,7 @@ const char *app_js = R"JS((() => {
     }
     const value = lastStatus.streamer.qout_streamer;
     try {
-      if (typeof value === 'string') {
-        return BigInt(value);
-      }
-      return BigInt(Number(value) >>> 0);
+      return BigInt(value);
     } catch (error) {
       return null;
     }
@@ -1300,6 +1297,7 @@ const char *app_js = R"JS((() => {
   }
 
   function validateTimeline() {
+    const maxBit = (lastStatus?.data_width ?? 32) - 1;
     const errors = [];
     const channels = [];
     const channelById = new Map();
@@ -1317,12 +1315,12 @@ const char *app_js = R"JS((() => {
       }
       const bitText = String(channel.bit).trim();
       if (!/^\d+$/.test(bitText)) {
-        errors.push(`Channel ${name || channel.id} bit must be an integer in 0..31`);
+        errors.push(`Channel ${name || channel.id} bit must be an integer in 0..${maxBit}`);
         continue;
       }
       const bit = Number(bitText);
-      if (!Number.isInteger(bit) || bit < 0 || bit > 31) {
-        errors.push(`Channel ${name || channel.id} bit must be in 0..31`);
+      if (!Number.isInteger(bit) || bit < 0 || bit > maxBit) {
+        errors.push(`Channel ${name || channel.id} bit must be in 0..${maxBit}`);
         continue;
       }
       if (bits.has(bit)) {
@@ -2217,10 +2215,10 @@ const char *app_js = R"JS((() => {
     if (status.stream.runtime.armed) runtimeFlags.push('armed');
     const runtimeSummary = runtimeFlags.length ? runtimeFlags.join(' ') : 'idle';
 
-    setText('aux-bits', status.aux.bits);
-    setText('aux-raw', `raw=${formatHex(status.aux.raw, 2)}`);
+    setText('aux-bits', status.has_aux ? status.aux.bits : 'Unavailable');
+    setText('aux-raw', status.has_aux ? `raw=${formatHex(status.aux.raw, 2)}` : 'Pins used for data');
     setText('trig-bits', status.trig.bits);
-    setText('trig-raw', `raw=${formatHex(status.trig.raw)}`);
+    setText('trig-raw', `raw=${formatHex(status.trig.raw)} external inputs=${status.external_trigger_width}`);
     setText('trig-flags', `enable=${status.trig.enable} force=${status.trig.force} reset=${status.trig.reset}`);
     setText('stream-runtime-flags', `flags=${runtimeSummary}`);
     setText('stream-runtime-raw', `raw=${formatHex(status.stream.runtime.raw)}`);

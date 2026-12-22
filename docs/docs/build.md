@@ -4,6 +4,35 @@ PulsePins is built as a combined FPGA hardware, ARM software, and optional image
 
 The main build entry point is the repository root [`Makefile`]({{ source_file("Makefile") }}).
 
+### Selecting the data width
+
+Each build has one sample width. Select it with `DATA_WIDTH` on the command line or in `Makefile.local`. The default is 32. The two DE10-Nano shortcuts build the complete FPGA and ARM software together:
+
+```bash
+make de10-32                    # make DATA_WIDTH=32 all
+make de10-48                    # make DATA_WIDTH=48 all
+make DATA_WIDTH=48 timing-matrix
+make DATA_WIDTH=48 SIM=icarus playback-matrix
+```
+
+**Check the [pin map](de10_nano_reference.md#48-bit-output-map) before enabling outputs.** The 48-bit design drives 16 pins previously used for other functions. Both designs retain four streamers, 32-bit counts and eight logical trigger bits.
+
+| `DATA_WIDTH` | FPGA ABI | FIFO/DMA bytes per element | `.ppbin` bytes per element | DE10-Nano pin map |
+| ---: | ---: | ---: | ---: | --- |
+| 16 | 1552 | 12 | 10 | — |
+| 24 | 1560 | 12 | 11 | — |
+| 32 | 6 | 12 | 12 | original |
+| 48 | 1584 | 16 | 14 | expanded |
+| 64 | 1600 | 16 | 16 | — |
+
+Use `make DATA_WIDTH=24 hps_0.h c++` or `make DATA_WIDTH=64 check-profile` for development without a board pin map. Only 32 and 48 support DE10-Nano bitstream generation. Width is fixed at compile time. The 32-bit ABI stays at 6; the others use `(6 << 8) | DATA_WIDTH`. The host checks the FPGA ID and ABI at startup.
+
+Run top-level commands from a Git checkout with Python 3 and `rsync`. [`scripts/profile.py`]({{ source_file("scripts/profile.py") }}) stages working sources, including local edits, in `.build/<width>/`. It specializes the writable Qsys and Quartus projects, `pp_width.tcl` and `width.mk`. `PP_DATA_WIDTH` selects the same sample width in SystemVerilog and C++; `PP_DE10_48` selects the board wiring. For example, the 48-bit outputs are `.build/48/pulsepins.rbf`, `.build/48/hps_0.h` and `.build/48/c++/pptool`. Edit the source tree and rerun the top-level command to refresh the staged files. Switching widths needs no clean.
+
+Use the same selection for deployment, e.g. `make DATA_WIDTH=48 copy_all`. It installs `width.mk` alongside `hps_0.h` so native builds pick up the correct width. Reload the FPGA and rebuild the Python modules on the board after changing widths. The image staging tree is shared by default; set an absolute `IMAGE_ROOT` per image if keeping both.
+
+Run [ppinfo](ppinfo.md) on the board to verify the running FPGA width and compare its ABI with the installed executable.
+
 ### Top-level build flow
 
 Running `make` at the repository root performs these steps:
@@ -19,6 +48,9 @@ Relevant targets in [`Makefile`]({{ source_file("Makefile") }}):
 
 * `all` - full hardware + C++ build
 * `dev-check` - consolidated local checks
+* `check-profile` / `width-check` - C++ tests and vendor-independent RTL checks at the selected width / all five widths
+* `check-ip` / `width-check-ip` - Icarus streamer, FIFO and readback tests with the Quartus simulation libraries at the selected width / all five widths
+* `python-check` / `check-tools` - native Python binding and client tests / VCD and SPI tool checks for the selected width
 * `timing-check` - parse existing Quartus reports and enforce timing signoff checks
 * `timing-sdc-check` - parse existing Quartus reports and check only project SDC handling
 * `runtime-matrix` - run `timing-matrix` and `playback-matrix` at 100 and 125 MHz on the same generated design
@@ -28,7 +60,7 @@ Relevant targets in [`Makefile`]({{ source_file("Makefile") }}):
 * `copy_all` - copy hardware, C++, Python, tests, and I2C helpers to the target board
 * `copy_all_img` / `copy_all_image` - stage the same content into the image tree
 * `lint` - run Verible lint on top-level SystemVerilog/Verilog RTL
-* `clean` - remove generated build outputs across subprojects
+* `clean` - remove only `.build/$(DATA_WIDTH)`; for example, `make DATA_WIDTH=48 clean`
 
 For a quick manual live-board regression pass after the build outputs already exist, use `make board-smoke`. That target wraps [`scripts/board_smoke.sh`]({{ source_file("scripts/board_smoke.sh") }}), redeploys the local `pulsepins.rbf` bitstream and `pptool`, `ppscpi`, and `ppwebgui` binaries, reloads the FPGA, and runs a small finite smoke sequence against the board plus the two network services, including a few selected failure-path checks (`ppscpi` error queue, `ppwebgui` HTTP `400`, and `ppwebgui` HTTP `504`). It does not rebuild those build outputs first. Override the target board with `TARGETHOST=...` when needed.
 
@@ -45,7 +77,7 @@ That target runs C++, documentation, and Python checks without running the FPGA 
 The experimental DMA build registers burst selection alongside the mSGDMA
 length and address counters. Use `make hps_0.h` to generate the system before
 simulation or fitting. After a manual Platform Designer regeneration, run
-`python3 scripts/prepare_dma.py` once on fresh generated sources. The helper
+`DATA_WIDTH=48 python3 scripts/prepare_dma.py` once on fresh generated sources inside `.build/48/` (substitute the selected width). The helper
 checks the exact Quartus 24.1 modules and configured parameters, and rejects
 unknown versions. The 256-beat boundary rule, address progression and transfer
 length range are the same as in the original full-word reader. The pending
@@ -97,10 +129,10 @@ The two HPS SDRAM adapters have an all-ones constant input wrap field.
 Their segment length uses the reset or disabled distance case without a
 second address subtraction. The address update itself remains intact.
 
-The two-channel 32-to-96-bit Avalon-ST packer tracks accepted words
-modulo three per channel. A registered flag identifies the input slot
-that needs the next output slot. Each source retains two partial words
-across switches. The input and output slots preserve the generated
+The two-channel Avalon-ST packer assembles three 32-bit words per element
+through 32-bit data, or four words for 48- and 64-bit data. A registered
+flag identifies the input slot that needs the next output slot. Each
+source retains its own partial element across switches. The input and output slots preserve the generated
 handshake, word order and two-cycle reset initialization.
 
 The CPU FIFO source adapter computes its push-only full flag in parallel
@@ -116,7 +148,7 @@ The FPGA build depends on:
 
 Platform Designer/Qsys is Intel/Altera's system-integration tool for assembling FPGA IP blocks, interconnects, clocks, resets, and HPS-to-FPGA interfaces into the generated hardware system.
 
-Important outputs:
+Important outputs in `.build/<width>/`:
 
 * `base_hps.sopcinfo` - system description generated from [`base_hps.qsys`]({{ source_file("base_hps.qsys") }})
 * top-level generated `hps_0.h` - HPS/FPGA address map header consumed by normal hardware/C++ builds; the checked-in pregenerated copy is [`c++/artifacts/hps_0.h`]({{ source_file("c++/artifacts/hps_0.h") }})
@@ -136,13 +168,15 @@ targets 1 ns of extra setup margin within `core_clk` and `STREAMER_FROM_INT`.
 TimeQuest reports the actual slack with normal PLL-derived uncertainty. Check
 both margins after each fit; the fitter target is not a guaranteed minimum.
 
-For detailed post-fit diagnostics, run `quartus_sta -t report_divclk.tcl` from the repository root. `report_divclk_worst_100.rpt` lists up to 100 distinct setup and recovery endpoints per slow corner for the core PLL and the internal streamer clock after the clock mux. It also reports the worst setup path into the decoder, replay preprocessor, output combiner, CRC and selected counters even when other logic dominates the clock-wide reports.
+For detailed post-fit diagnostics, run `quartus_sta -t report_divclk.tcl` from the fitted `.build/<width>/` directory. `report_divclk_worst_100.rpt` lists up to 100 distinct setup and recovery endpoints per slow corner for the core PLL and the internal streamer clock after the clock mux. It also reports the worst setup path into the decoder, replay preprocessor, output combiner, CRC and selected counters even when other logic dominates the clock-wide reports.
 
 ### Comparing runtime clock profiles
 
-After each full fit, run `make runtime-matrix` in the fitted project. It needs the Quartus
-database, the matching `base_hps/synthesis` output and Questa with `altera_mf_ver` and
-`lpm_ver` mapped. The two checks run independently, so a failing timing profile still
+After each full fit, run `make DATA_WIDTH=48 runtime-matrix` (or use 32). It needs the Quartus
+database and matching `base_hps/synthesis` output. Playback defaults to Questa with `altera_mf_ver` and
+`lpm_ver` mapped. `SIM=icarus` uses the Quartus Verilog libraries in `QUARTUS_SIM_LIB`
+(default `$(QUARTUS_ROOT)/eda/sim_lib`) and adapts unsupported vendor syntax only in the simulation directory.
+The two checks run independently, so a failing timing profile still
 gets a playback test. The target exits nonzero if either check fails.
 
 * `make timing-matrix` checks the project SDC and runs
@@ -172,7 +206,7 @@ make runtime-matrix RUNTIME_OUTPUT=/path/to/reference-traces
 make runtime-matrix RUNTIME_REFERENCE=/path/to/reference-traces
 ```
 
-By default the bench prints a fresh directory under `ip/streamer/.sim/runtime/`.
+By default the bench prints a fresh directory under `.build/<width>/ip/streamer/.sim/runtime/`.
 `RUNTIME_REFERENCE` compares each rate with its corresponding reference, allowing
 setup transactions to take different numbers of clocks before activation.
 
@@ -186,6 +220,8 @@ fit's `hps_0.h` as an epoch value. For example, with the matching header in the 
 stamp=$(awk '$2 == "SYSID_TIMESTAMP" {print $3}' hps_0.h)
 ./board.sh "$stamp" all
 ./board.sh "$stamp" 125 setup-only
+# For a 48-bit bundle instead:
+DATA_WIDTH=48 ./board.sh "$stamp" all
 ```
 
 `all` runs 100 MHz followed by 125 MHz. Each rate reloads the same image, selects
@@ -203,6 +239,8 @@ rates. The last selected rate stays active.
 ### C++ build
 
 The ARM software lives in [`c++/`]({{ source_file("c++/") }}).
+
+Use `make DATA_WIDTH=48 c++` from the repository root to generate the header and build the ARM programs in `.build/48/c++/`. Direct `make -C c++` and `make -C python` builds in a checkout use `.build/<width>/hps_0.h` unless `USE_PREGENERATED=1` is given. Pass `DATA_WIDTH` explicitly to subdirectory builds; `Makefile.local` applies to root commands. On the board, `width.mk` selects the installed width.
 
 Key targets in [`c++/Makefile`]({{ source_file("c++/Makefile") }}):
 
@@ -285,6 +323,7 @@ The top-level `copy_all_img` target populates `image/ext/home/root/` with:
 * I2C helpers
 
 The image workflow expects an external base image and additional binary assets that are not stored in this repository.
+Set `DATA_WIDTH` in `Makefile.local` or export it to the shell before running the [image scripts]({{ source_file("image/README.md") }}). For 48 bits, `4b_copy_python` uses `$HOME/yocto/48/python/`; skip that step and rebuild on the board if you lack matching binaries. `C_copy_rbf` uses the selected profile for the boot partition.
 
 For 2026.12, the boot partition's `socfpga.rbf` and `/home/root/pulsepins.rbf` are identical. The matching `/home/root/hps_0.h` identifies the fit with `SYSID_TIMESTAMP` `1797929460` and ABI 6. The [release notes]({{ source_file("RELEASE-2026.12.md") }}) list the ZIP and bitstream checksums. A new fit will have its own timestamp and checksums.
 

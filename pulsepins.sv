@@ -30,7 +30,10 @@
 //`define SELECT_CLK
 `define SELECT_CLK_CLEAN
 
-`define WIDTH_DATA         32
+`ifndef PP_DATA_WIDTH
+`define PP_DATA_WIDTH 32
+`endif
+`define WIDTH_DATA         `PP_DATA_WIDTH
 `define WIDTH_TRIGGER      8
 `define WIDTH_TRIGGER_ALL  (`WIDTH_TRIGGER+3)
 `define POS_TRIG_ENABLE    (`WIDTH_TRIGGER)
@@ -127,20 +130,24 @@ module pulsepins(
     input                       GPI0GPIO11, // ext_trigger_force
     input                       GPI0GPIO12, // ext_trigger_reset
     input                       GPI0GPIO13, // gate_in
+`ifdef PP_DE10_48
+    input            [3:0]      GPI0TRIG,
+`else
     input [`WIDTH_TRIGGER-1:0]  GPI0TRIG,   // ext_trigger_in
     output                      GPI0GPIO22, // extra/debug muxed output
     output                      GPI0GPIO23, // extra/debug muxed output
     output                      GPI0GPIO24, // extra/debug muxed output
     output                      GPI0GPIO25, // extra/debug muxed output
+    inout  [`WIDTH_AUX-1:0]     GPI0AUX,    // AUX I/O
+`endif
     inout                       GPI0GPIO26, // SCL
     inout                       GPI0GPIO27, // SDA
-    inout  [`WIDTH_AUX-1:0]     GPI0AUX,    // AUX I/O
     // External timing, main output bus, user controls, and board reference clock.
     input                       EXT_CLKp,   // GPI1GPIO[0]
     input                       PPS_IN,     // GPI1GPIO[1]
 //  input                       PPCLK1,     // GPI1GPIO[2] (for future use)
 //  input                       PPCLK2,     // GPI1GPIO[3] (for future use)
-    inout            [31:0]     GPI1Q,      // q[0]..q[31], GPI1GPIO[4]..GPI1GPIO[35]
+    inout  [`WIDTH_DATA-1:0]    GPI1Q,      // bits 32..47 use GPIO0 in the 48-bit profile
     input            [1:0]      KEY,
     output           [7:0]      LED,
     input            [3:0]      SW,
@@ -942,8 +949,9 @@ assign gate_in            = GPI0GPIO13;
 
 // trigger signals [INPUTS]
 logic [`WIDTH_TRIGGER-1:0] ext_trigger_in;
-assign ext_trigger_in = GPI0TRIG;
+assign ext_trigger_in = `WIDTH_TRIGGER'(GPI0TRIG);
 
+`ifndef PP_DE10_48
 // Optional debug-pin multiplexing.
 // GPIO[25:22] can expose either trigger-related visibility (`EXTRA_SETA`) or synthetic random
 // signals (`EXTRA_SETB`) for probing and bring-up experiments.
@@ -993,6 +1001,8 @@ rand_signal_gen #(
 );
 `endif
 
+`endif
+
 // I2C
 ALT_IOBUF i2c1_scl_iobuf   (
  .i(1'b0),      // always drive '0' when enabled (open-drain)
@@ -1008,6 +1018,9 @@ ALT_IOBUF i2c1_sda_iobuf   (
 );
 
 // Auxiliary i/o
+`ifdef PP_DE10_48
+assign pio_aux_in = '0;
+`else
 logic [`WIDTH_AUX-1:0] aux_oe;                                                 // i/o direction select
 assign aux_oe = pio_cfg[`CFG_AUX_DIR_OFFSET+`WIDTH_AUX-1:`CFG_AUX_DIR_OFFSET]; // 1 = out, 0 = in (default: input)
 genvar k;
@@ -1023,6 +1036,8 @@ generate
     );
   end
 endgenerate
+
+`endif
 
 // internal trigger signals and control (via pio_trig_int GPIO)
 logic [`WIDTH_TRIGGER-1:0] int_trigger_in;

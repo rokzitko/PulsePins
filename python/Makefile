@@ -1,4 +1,7 @@
 NR = 35
+-include ../width.mk
+DATA_WIDTH ?= 32
+export DATA_WIDTH
 TARGETHOST ?= de10nano
 SCP_TARGET ?= $(TARGETHOST)
 ALT_DEVICE_FAMILY ?= soc_cv_av
@@ -14,18 +17,16 @@ PY_DEBUG_FLAGS += -g
 endif
 
 CXXFLAGS = $(PY_OPT_LEVEL) $(PY_DEBUG_FLAGS) -Wall -DTIDBITNR=${NR} \
+  -DPP_DATA_WIDTH=$(DATA_WIDTH) \
   -D$(ALT_DEVICE_FAMILY) \
   -Wformat=0 -std=c++17
 
 USE_PREGENERATED ?= 0
 
 ifeq ($(USE_PREGENERATED),1)
-  HPSFILE := artifacts/hps_0.h
-	# Path relative to python/build
-  CXXFLAGS += -I../../c++/artifacts/
+  HPS_DIR := ../c++/artifacts
 else
-  HPSFILE := ../hps_0.h
-  CXXFLAGS += -I../..
+  HPS_DIR := $(if $(wildcard ../width.mk),..,../.build/$(DATA_WIDTH))
 endif
 
 CXX = g++$(GCC_SUFFIX)
@@ -38,7 +39,7 @@ PYTEST_FILES=test.py test_cli.py test_scpi_client.py test_timeline.py
 # Configure and build the nanobind extension modules.
 build:
 	mkdir -p build
-	cmake -S . -DCMAKE_CXX_COMPILER=$(CXX) -DCMAKE_CXX_FLAGS="$(CXXFLAGS)" -B build
+	cmake -S . -DCMAKE_CXX_COMPILER=$(CXX) -DCMAKE_CXX_FLAGS="$(CXXFLAGS)" -DPP_HPS_DIR="$(abspath $(HPS_DIR))" -B build
 	cmake --build build
 
 # Python-side test entry point.

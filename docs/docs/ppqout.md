@@ -30,6 +30,8 @@ Combiner mode:
 * `-out_block8`, `-out_block16`
 * `-out_sum12`, `-out_sum1234`, `-out_diff12`
 
+All patterns and masks must fit the configured data width. Arithmetic wraps at that width. `-out_block8` packs the low bytes of streamers 1–4 with streamer 1 least significant; bits above 31 are zero. `-out_block16` packs their low 16-bit fields in the same order. Only fields that fit reach the output: for example, 48 bits hold three full halfwords.
+
 Per-port transforms:
 
 * `-invert1`, `-invert2`, `-invert3`, `-invert4`

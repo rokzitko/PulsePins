@@ -8,16 +8,17 @@ module tb_encoder_reference;
   always #0.4 clk = ~clk;
   always #0.7 data_clk = ~data_clk;
   logic reset = 1, mode = 1, valid = 0, strobe = 0;
-  logic [31:0] data = 0;
-  wire [35:0] element;
+  localparam int W = cfg::WIDTH_DATA;
+  logic [W-1:0] data = 0;
+  wire [W+3:0] element;
   wire empty, overflow;
   logic read_enable = 0, ready = 0;
   wire rdreq = read_enable && ready && !empty;
   rl_encoder #(.width_counter(4), .fifo_p(5), .fifo_length(32)) dut(
     .clk, .reset, .mode, .data, .valid, .strobe, .data_clk, .element, .empty, .rdreq, .overflow);
-  logic [35:0] expected [0:4095];
+  logic [W+3:0] expected [0:4095];
   int expected_count = 0, received = 0, run_length = 0, sample_count = 0, decoded_count = 0;
-  logic [31:0] run_value;
+  logic [W-1:0] run_value;
   bit checking = 0;
   int stalled = 0, split_runs = 0, modes_checked = 0;
   int pending_resets = 0, overflow_resets = 0;
@@ -27,7 +28,7 @@ module tb_encoder_reference;
     if (checking && rdreq) begin
       assert(received < expected_count) else $fatal(1, "extra encoded run");
       assert(element === expected[received]) else $fatal(1, "encoded run %0d got=%h expected=%h", received, element, expected[received]);
-      decoded_count += element[35:32]; received++;
+      decoded_count += element[W +: 4]; received++;
     end
   end
   task automatic append_run;
@@ -55,7 +56,7 @@ module tb_encoder_reference;
     // clock sources are low, avoiding a synthetic edge at the clock mux.
     if (!mode) begin @(posedge data_clk); #1ps; valid = 1; end
   endtask
-  task automatic sample(input logic [31:0] value);
+  task automatic sample(input logic [W-1:0] value);
     if (run_length != 0 && (value != run_value || run_length == 15)) append_run();
     run_value = value; run_length++; sample_count++;
     if (mode) begin
@@ -78,19 +79,21 @@ module tb_encoder_reference;
     repeat (20) @(negedge clk);
     assert(empty && !overflow && decoded_count == sample_count) else $fatal(1, "encoder drain/sample count mismatch");
   endtask
-  logic [31:0] value;
+  logic [W-1:0] value;
+`ifdef WEIRD_CLOCK
+  localparam int LAST_MODE = 0;
+`else
+  localparam int LAST_MODE = 1;
+`endif
   integer fh;
   initial begin
-    for (int selected = 1; selected >= 0; selected--) begin
-`ifndef WEIRD_CLOCK
-      if (selected == 0) break;
-`endif
+    for (int selected = 1; selected >= LAST_MODE; selected--) begin
       clear_all(selected);
-      begin_burst(); repeat (65) sample(32'h80000001); end_burst(); drain();
+      begin_burst(); repeat (65) sample((W'(1) << (W-1)) | 1); end_burst(); drain();
       for (int burst = 0; burst < 20; burst++) begin
-        begin_burst(); value = $urandom;
+        begin_burst(); value = W'({$urandom, $urandom});
         for (int n = 0; n < 20; n++) begin
-          if ($urandom_range(0, 2) == 0) value = $urandom;
+          if ($urandom_range(0, 2) == 0) value = W'({$urandom, $urandom});
           sample(value);
         end
         end_burst();

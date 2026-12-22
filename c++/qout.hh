@@ -71,10 +71,10 @@ public:
       if (verb.veryverbose) std::cout << "Output mode MAJ: majority value" << std::endl;
     } else if (input.exists("-out_block8")) {
       cq.mode(comb_mode::BLOCK8);
-      if (verb.veryverbose) std::cout << "Output mode BLOCK8: 8 bits per streamer (LSB from streamer 0)" << std::endl;
+      if (verb.veryverbose) std::cout << "Output mode BLOCK8: low bytes of streamers 1-4, least significant first" << std::endl;
     } else if (input.exists("-out_block16")) {
       cq.mode(comb_mode::BLOCK16);
-      if (verb.veryverbose) std::cout << "Output mode BLOCK16: 16 bits from streamer 0, 16 bits from streamer 1" << std::endl;
+      if (verb.veryverbose) std::cout << "Output mode BLOCK16: low halfwords of streamers 1-4, least significant first" << std::endl;
     } else if (input.exists("-out_sum12")) {
       cq.mode(comb_mode::SUM12);
       if (verb.veryverbose) std::cout << "Output mode SUM12: algebraic sum of streamers 1 and 2" << std::endl;
@@ -174,6 +174,10 @@ public:
 };
 
 inline value_t combine(comb_mode cm, value_t y1, value_t y2, value_t y3, value_t y4) {
+  y1 &= DATA_MASK;
+  y2 &= DATA_MASK;
+  y3 &= DATA_MASK;
+  y4 &= DATA_MASK;
   switch (cm) {
   case comb_mode::SEL1:
     return y1;
@@ -190,19 +194,20 @@ inline value_t combine(comb_mode cm, value_t y1, value_t y2, value_t y3, value_t
   case comb_mode::XOR:
     return y1 ^ y2 ^ y3 ^ y4;
   case comb_mode::XNOR:
-    return ~(y1 ^ y2 ^ y3 ^ y4);
+    return ~(y1 ^ y2 ^ y3 ^ y4) & DATA_MASK;
   case comb_mode::MAJ:
     return bitwise_majority4(y1, y2, y3, y4);
   case comb_mode::BLOCK8:
-    return (y1 & 0xFF) + ((y2 & 0xFF) << 8) + ((y3 & 0xFF) << 16) + ((y4 & 0xFF) << 24);
+    return ((y1 & 0xFF) + ((y2 & 0xFF) << 8) + ((y3 & 0xFF) << 16) + ((y4 & 0xFF) << 24)) & DATA_MASK;
   case comb_mode::BLOCK16:
-    return (y1 & 0xFFFF) + ((y2 & 0xFFFF) << 16);
+    return ((y1 & 0xFFFF) | ((y2 & 0xFFFF) << 16) |
+            ((uint64_t{y3} & 0xFFFF) << 32) | ((uint64_t{y4} & 0xFFFF) << 48)) & DATA_MASK;
   case comb_mode::SUM12:
-    return y1+y2;
+    return (y1+y2) & DATA_MASK;
   case comb_mode::SUM1234:
-    return y1+y2+y3+y4;
+    return (y1+y2+y3+y4) & DATA_MASK;
   case comb_mode::DIFF12:
-    return y1-y2;
+    return (y1-y2) & DATA_MASK;
   }
   never_reached();
   return 0;

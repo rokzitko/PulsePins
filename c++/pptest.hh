@@ -77,7 +77,7 @@ public:
   int test4() {
     std::cout << "test4 - sequential counter (or randomized values using the -rnd switch) with random duration" << std::endl;
     const auto c = parse_count(input, "-c", "10000");
-    const auto vmax = parse_value(input, "-v", "10");
+    const auto vmax = parse_count(input, "-v", "10");
     const auto rnd = input.exists("-rnd");
     auto elements = prepare_random_test_sequence(vmax, c, rnd);
     return send_and_trig(fifo, sc, rb, ctr, elements, input, force_trigger, verb);
@@ -179,7 +179,7 @@ public:
   int test8() {
     std::cout << "test8 - randomized testing of updates" << std::endl;
     const auto c = parse_count(input, "-c", "10000");
-    const auto vmax = parse_value(input, "-v", "10");
+    const auto vmax = parse_count(input, "-v", "10");
     auto elements = prepare_general_random_test_sequence(vmax, c);
     return send_and_trig(fifo, sc, rb, ctr, elements, input, force_trigger, verb, convert_for_readback_check);
   }
@@ -191,7 +191,7 @@ public:
     auto v = parse_value(input, "-v", "0b11");
     elements.push_back(el(c, v));
     int rc = send_and_trig(fifo, sc, rb, ctr, elements, input, force_trigger, verb);
-    auto q = parse_value(input, "-q", "0x12345678");
+    auto q = parse_value(input, "-q", std::to_string(0x12345678 & DATA_MASK));
     sc.set_qout_override(q);
     sc.qout_select(output_override);
     const auto qout = sc.get_qout();
@@ -216,7 +216,7 @@ public:
       elements.push_back(el(p, 0xAA)); // -pre: regular element at the very beginning of the sequence
 
     auto c = parse_count(input, "-c", "1");
-    auto vmax = parse_value(input, "-v", "3");
+    auto vmax = parse_count(input, "-v", "3");
     if (vmax > POSITIONS)
       throw std::runtime_error("pptest 10: -v exceeds the number of fast-memory positions");
     for (value_t v = 0; v < vmax; v++)
@@ -265,7 +265,7 @@ public:
     std::cout << "test11 - infinite replay" << std::endl;
     Sequence elements;
     auto c = parse_count(input, "-c", "10");
-    auto v1 = parse_value(input, "-v1", "0xFFFFFFFF");
+    auto v1 = parse_value(input, "-v1", std::to_string(DATA_MASK));
     auto v0 = parse_value(input, "-v0", "0x00000000");
     elements.push_back(el(c, v0).store(0));
     elements.push_back(el(c, v1).store(1));
@@ -399,8 +399,8 @@ public:
         elements.push_back(el(p, m, true));
       else
         elements.push_back(el(r, n, true));
-      for (size_t j = 0; j < v; j++) {
-        const value_t val = i + (j << 16); // Lowest 16 bits: cycle number, highest 16 bits: run (block) number
+      for (count_t j = 0; j < v; j++) {
+        const value_t val = (i + (value_t{j} << (WIDTH_DATA/2))) & DATA_MASK;
         elements.push_back(el(c, val));
       }
       if (i < cycles-1)
@@ -426,7 +426,7 @@ public:
       value_t v = 0;
       for (int j = 0; j < WIDTH_DATA; j++)
         if (i % (j+1) == 0) // flip periodically! period: 1,2,3,4,...
-          v += 1UL << j;
+          v |= value_t{1} << j;
       const el e {c, BitFlip(v)};
       fifo.out(e);
       if (i == max_size-1)
@@ -461,18 +461,18 @@ public:
   // separate thread. See function reader() below.
   static void writer(FPGA &fpga, streamer_fifo &fifo, streamer_control &sc,
                       const Verbosity &v, Sequence &elements, const bool use_locks,
-                      const value_t nr, const bool rnd, const bool log_len,
+                      const count_t nr, const bool rnd, const bool log_len,
                       const count_t min_len, const count_t max_len) {
     value_t value = 0;
     value_t previous_value = 0; // for randomized tests to prevent collisions
-    for (unsigned long i = 0; nr == 0 || i < nr; i++) {
+    for (count_t i = 0; nr == 0 || i < nr; i++) {
       if (use_locks) fpga.lock();
       if (rnd) {
         do {
-          value = random_u32();
+          value = random_value();
         } while (value == previous_value);
       } else {
-        value = i;
+        value = i & DATA_MASK;
       }
       // blocks of random length
       count_t len = (log_len ? random_log_uniform(min_len, max_len) : random_lin_uniform(min_len, max_len));
@@ -538,7 +538,7 @@ public:
       use_locks = false;
       if (verb.verbose) std::cout << "Locking disabled." << std::endl;
     }
-    const auto nr = parse_value(input, "-v", "0"); // 0 = infinity
+    const auto nr = parse_count(input, "-v", "0"); // 0 = infinity
     const bool rnd = input.exists("-rnd");
     const bool log_len = input.exists("-log_len");
     const auto min_len = parse_count(input, "-cmin", "1");

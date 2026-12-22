@@ -11,10 +11,13 @@
 // of the timed datapath rather than transparent glue logic.
 // Architectural overview lives in `ip/combiner/README.md` and `docs/docs/combiner.md`.
 
+`ifndef PP_DATA_WIDTH
+`define PP_DATA_WIDTH 32
+`endif
 module combiner #(
- parameter int WIDTH = 32
+ parameter int WIDTH = `PP_DATA_WIDTH
 )(
- input  wire [3:0]       avs_s0_address,
+ input  wire [(WIDTH > 32 ? 5 : 4)-1:0] avs_s0_address,
  input  wire             avs_s0_read,
  output reg  [31:0]      avs_s0_readdata,
  input  wire             avs_s0_write,
@@ -149,74 +152,8 @@ cdc_bus_update #(
   .dst_pending()
 );
 
-// Avalon MM port addresses
-`define C_CFG    4'b0000
-
-`define C_INVo   4'b0001
-`define C_INV1   4'b0100
-`define C_INV2   4'b0101
-`define C_INV3   4'b0110
-`define C_INV4   4'b0111
-
-`define C_MASKo  4'b0010
-`define C_MASK1  4'b1000
-`define C_MASK2  4'b1001
-`define C_MASK3  4'b1010
-`define C_MASK4  4'b1011
-
-`define C_VALUEo 4'b0011
-`define C_VALUE1 4'b1100
-`define C_VALUE2 4'b1101
-`define C_VALUE3 4'b1110
-`define C_VALUE4 4'b1111
-
-// Upon reset, `in1` is passed to the output with no inversion, masking, or forcing.
-
-always_ff @(posedge clock_clk) begin
-  if (reset_reset) begin
-    cfg <= SEL1;
-    inverto <= 0;
-    invert1 <= 0;
-    invert2 <= 0;
-    invert3 <= 0;
-    invert4 <= 0;
-    masko <= ~0; // 0xFFFFFFFF
-    mask1 <= ~0;
-    mask2 <= ~0;
-    mask3 <= ~0;
-    mask4 <= ~0;
-    valueo <= 0;
-    value1 <= 0;
-    value2 <= 0;
-    value3 <= 0;
-    value4 <= 0;
-    cfg_update <= 1'b0;
-  end else begin
-    cfg_update <= avs_s0_write;
-    if (avs_s0_write) begin
-      unique case (avs_s0_address)
-        `C_CFG:  cfg      <= avs_s0_writedata;
-        `C_INVo: inverto  <= avs_s0_writedata;
-        `C_INV1: invert1  <= avs_s0_writedata;
-        `C_INV2: invert2  <= avs_s0_writedata;
-        `C_INV3: invert3  <= avs_s0_writedata;
-        `C_INV4: invert4  <= avs_s0_writedata;
-        `C_MASKo: masko   <= avs_s0_writedata;
-        `C_MASK1: mask1   <= avs_s0_writedata;
-        `C_MASK2: mask2   <= avs_s0_writedata;
-        `C_MASK3: mask3   <= avs_s0_writedata;
-        `C_MASK4: mask4   <= avs_s0_writedata;
-        `C_VALUEo: valueo <= avs_s0_writedata;
-        `C_VALUE1: value1 <= avs_s0_writedata;
-        `C_VALUE2: value2 <= avs_s0_writedata;
-        `C_VALUE3: value3 <= avs_s0_writedata;
-        `C_VALUE4: value4 <= avs_s0_writedata;
-      endcase
-    end
-  end
-end
-
 logic [WIDTH-1:0] o_clock, in1_clock, in2_clock, in3_clock, in4_clock;
+`include "combiner_registers.vh"
 
 cdc_snapshot #(.WIDTH(WIDTH)) o_snapshot (
   .src_clk(clk), .src_reset(clk_reset), .src_data(o),
@@ -243,31 +180,6 @@ cdc_snapshot #(.WIDTH(WIDTH)) in4_snapshot (
   .dst_clk(clock_clk), .dst_reset(reset_reset), .dst_data(in4_clock), .dst_valid()
 );
 
-always_ff @(posedge clock_clk) begin
-  if (reset_reset) begin
-    avs_s0_readdata <= 0;
-  end else if (avs_s0_read) begin
-    case (avs_s0_address)
-      `C_CFG:      avs_s0_readdata <= cfg;
-      `C_INVo:     avs_s0_readdata <= inverto;
-      `C_INV1:     avs_s0_readdata <= invert1;
-      `C_INV2:     avs_s0_readdata <= invert2;
-      `C_INV3:     avs_s0_readdata <= invert3;
-      `C_INV4:     avs_s0_readdata <= invert4;
-      `C_MASKo:    avs_s0_readdata <= masko;
-      `C_MASK1:    avs_s0_readdata <= mask1;
-      `C_MASK2:    avs_s0_readdata <= mask2;
-      `C_MASK3:    avs_s0_readdata <= mask3;
-      `C_MASK4:    avs_s0_readdata <= mask4;
-      `C_VALUEo:   avs_s0_readdata <= (rbo ? o_clock : valueo);
-      `C_VALUE1:   avs_s0_readdata <= (rb1 ? in1_clock : value1);
-      `C_VALUE2:   avs_s0_readdata <= (rb2 ? in2_clock : value2);
-      `C_VALUE3:   avs_s0_readdata <= (rb3 ? in3_clock : value3);
-      `C_VALUE4:   avs_s0_readdata <= (rb4 ? in4_clock : value4);
-    endcase
-  end
-end
-
 // The original input register used the old force/invert controls. Its
 // output saw the newly committed masks immediately after the same edge.
 // Register that exact combination, including during configuration writes.
@@ -290,11 +202,11 @@ always_ff @(posedge clk) begin
   end
 end
 
-function automatic logic [31:0] majority4 (
- input logic [31:0] a,
- input logic [31:0] b,
- input logic [31:0] c,
- input logic [31:0] d
+function automatic logic [WIDTH-1:0] majority4 (
+ input logic [WIDTH-1:0] a,
+ input logic [WIDTH-1:0] b,
+ input logic [WIDTH-1:0] c,
+ input logic [WIDTH-1:0] d
 );
 // At each bit position: majority = 1 if at least 3 inputs are 1
 majority4 = (a & b & c) |
@@ -319,8 +231,8 @@ wire [7:0] sel = cfg_clk[15:8];
                                       ({WIDTH{sel[1]}} & (y1 | y2 | y3 | y4));
 (* keep *) wire [WIDTH-1:0] votes = sel[2] ? (sel[3] ? majority4(y1, y2, y3, y4) : parity) :
                                            (sel[3] ? ~parity : '0);
-(* keep *) wire [WIDTH-1:0] other = ({WIDTH{sel[5]}} & {y4[7:0], y3[7:0], y2[7:0], y1[7:0]}) |
-                                   ({WIDTH{sel[6]}} & {y2[15:0], y1[15:0]}) |
+(* keep *) wire [WIDTH-1:0] other = ({WIDTH{sel[5]}} & WIDTH'({y4[7:0], y3[7:0], y2[7:0], y1[7:0]})) |
+                                   ({WIDTH{sel[6]}} & WIDTH'({y4[15:0], y3[15:0], y2[15:0], y1[15:0]})) |
                                    ({WIDTH{sel[7]}} & (y1-y2));
 
 // Combine the bias and logic while the arithmetic carries propagate.

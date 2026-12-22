@@ -4,15 +4,18 @@
 module tb_combiner_reference;
 `ifdef TRIGGER_COMBINER
   localparam int W = 11;
+`elsif PP_DATA_WIDTH
+  localparam int W = `PP_DATA_WIDTH;
 `else
   localparam int W = 32;
 `endif
+  localparam int RW = W > 32 ? W : 32;
   logic clk = 0, bus_clk = 0, reset = 1;
   always #1.3 clk = ~clk;
   initial begin #0.17; forever #2.1 bus_clk = ~bus_clk; end
   logic [W-1:0] in1 = 0, in2 = 0, in3 = 0, in4 = 0;
   wire [W-1:0] o;
-  logic [3:0] avs_s0_address = 0;
+  logic [(W > 32 ? 5 : 4)-1:0] avs_s0_address = 0;
   logic avs_s0_read = 0, avs_s0_write = 0;
   logic [31:0] avs_s0_writedata = 0;
   wire [31:0] avs_s0_readdata;
@@ -30,7 +33,7 @@ module tb_combiner_reference;
     .in1, .in2, .in3, .in4, .o, .avs_s0_address, .avs_s0_read,
     .avs_s0_write, .avs_s0_writedata, .avs_s0_readdata);
 
-  logic [31:0] registers [0:15];
+  logic [RW-1:0] registers [0:15];
   bit checking = 0, drive = 0;
   int cycles = 0, checked [0:15];
   logic [4:0] forced_seen = 0;
@@ -42,7 +45,10 @@ module tb_combiner_reference;
       1: begin in1 = MAXIMUM; in2 = 1; in3 = MAXIMUM; in4 = 1; end
       2: begin in1 = SIGN_BIT; in2 = SIGN_BIT-1; in3 = 1; in4 = MAXIMUM; end
       3: begin in1 = 0; in2 = 1; in3 = SIGN_BIT; in4 = SIGN_BIT; end
-      default: begin in1 = $urandom; in2 = $urandom; in3 = $urandom; in4 = $urandom; end
+      default: begin
+        in1 = {$urandom, $urandom}; in2 = {$urandom, $urandom};
+        in3 = {$urandom, $urandom}; in4 = {$urandom, $urandom};
+      end
     endcase
     cycles++;
   end
@@ -56,6 +62,10 @@ module tb_combiner_reference;
       for (int k = 0; k < 4; k++) begin
         if (registers[0][17+k]) v[k] = registers[12+k];
         v[k] = (v[k] ^ registers[4+k]) & registers[8+k];
+`ifdef PP_DE10_48
+        if (k == 1 && !registers[0][18]) v[k][7:4] = {4{registers[0][3:0] == 4}};
+        if (k == 3 && !registers[0][20]) v[k] = {W{registers[0][3:0] == 4}};
+`endif
       end
       combined = 0;
       case (registers[0][3:0])
@@ -79,7 +89,7 @@ module tb_combiner_reference;
         end
 `ifndef TRIGGER_COMBINER
         9: combined = (v[0] & 255) | ((v[1] & 255) << 8) | ((v[2] & 255) << 16) | ((v[3] & 255) << 24);
-        10: combined = (v[0] & 65535) | (v[1] << 16);
+        10: for (int k = 0; k < 4; k++) combined |= (v[k] & 65535) << (16*k);
         11: combined = 64'(v[0]) + 64'(v[1]);
         12: combined = 64'(v[0]) + 64'(v[1]) + 64'(v[2]) + 64'(v[3]);
         13: combined = 64'(v[0]) - 64'(v[1]);
@@ -108,19 +118,28 @@ module tb_combiner_reference;
         forced_seen[1+registers[0][3:0]] = 1;
     end
   end
-  task automatic write_reg(input int a, input logic [31:0] value);
+  task automatic write_reg(input int a, input logic [RW-1:0] value);
+    if (W > 32 && a != 0) begin
+      @(negedge bus_clk); avs_s0_address = a+16; avs_s0_writedata = value >> 32; avs_s0_write = 1;
+    end
     @(negedge bus_clk); avs_s0_address = a; avs_s0_writedata = value; avs_s0_write = 1;
     registers[a] = a == 0 ? value : W'(value);
     @(negedge bus_clk); avs_s0_write = 0;
   endtask
-  task automatic read_reg(input int a, input logic [31:0] value);
+  task automatic read_reg(input int a, input logic [RW-1:0] value);
     @(negedge bus_clk); avs_s0_address = a; avs_s0_read = 1;
     @(posedge bus_clk); #1ps;
-    assert(avs_s0_readdata === value) else $fatal(1, "combiner register %0d got=%h expected=%h", a, avs_s0_readdata, value);
+    assert(avs_s0_readdata === value[31:0]) else $fatal(1, "combiner register %0d got=%h expected=%h", a, avs_s0_readdata, value);
+    if (W > 32 && a != 0) begin
+      @(negedge bus_clk); avs_s0_address = a+16;
+      @(posedge bus_clk); #1ps;
+      assert(avs_s0_readdata === (value >> 32)) else $fatal(1, "combiner register %0d high mismatch", a);
+    end
     @(negedge bus_clk); avs_s0_read = 0;
   endtask
 
-  logic [31:0] value, cfg;
+  logic [RW-1:0] value;
+  logic [31:0] cfg;
   integer fh;
   initial begin
     for (int a = 0; a < 16; a++) begin registers[a] = 0; checked[a] = 0; end
@@ -132,7 +151,7 @@ module tb_combiner_reference;
         checking = 0;
         // Rapid asynchronous register updates exercise the latest-value CDC.
         for (int a = 1; a < 16; a++) begin
-          if (pass) value = $urandom;
+          if (pass) value = {$urandom, $urandom};
           else if (a == 2 || (a >= 8 && a <= 11)) value = MAXIMUM;
           else value = 0;
           write_reg(a, value);

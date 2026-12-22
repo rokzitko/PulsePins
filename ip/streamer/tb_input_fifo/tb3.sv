@@ -118,13 +118,9 @@ task automatic read;
   integer j;
   reg [WIDTH_TOTAL-1:0] word;
   begin
-    if (queue.size() > 0) begin
-      nr = queue.pop_front();
-      $display("[%0t] Read: %0d", $time, nr);
-    end else begin
-      $display("[%0t] Read: queue empty", $time);
-      return;
-    end
+    assert(queue.size() > 0) else $fatal(1, "read without a queued burst");
+    nr = queue.pop_front();
+    $display("[%0t] Read: %0d", $time, nr);
 
     j = 1;
     while (j <= nr) begin
@@ -186,7 +182,7 @@ endtask
 integer fh;
 
 initial begin
-  data <= 96'b0;
+  data <= '0;
   want_write <= 0;
   saw_backpressure = 1'b0;
   producer_done = 1'b0;
@@ -215,7 +211,9 @@ initial begin
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
 `ifndef VERILATOR
+`ifndef IVERILOG
   $set_coverage_db_name("run_input_3.ucdb");
+`endif
 `endif
   $finish;
 end

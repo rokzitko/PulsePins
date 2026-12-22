@@ -19,7 +19,7 @@ initial begin
   #5 reset <= 0;
 end
 
-wire [95:0] asi_data;
+wire [WIDTH_TRANSPORT-1:0] asi_data;
 wire        asi_valid;
 wire        asi_ready;
 wire        src_sop;
@@ -39,7 +39,7 @@ logic gate_in;
 
 wire trigger_armed;
 wire trigger_activated;
-wire [31:0] qout;
+wire [WIDTH_DATA-1:0] qout;
 wire qout_valid;
 wire qout_strobe;
 wire strobe_enable;
@@ -75,7 +75,7 @@ st_interface dut (
 );
 
 avalon_st_source_bfm #(
-  .AVALON_ST_DATA_WIDTH(96)
+  .AVALON_ST_DATA_WIDTH(WIDTH_TRANSPORT)
 ) src_bfm (
   .clk,
   .reset,
@@ -98,6 +98,7 @@ task avmm_write(input logic [4:0] addr, input logic [31:0] data);
 endtask
 
 integer samples;
+localparam logic [WIDTH_DATA-1:0] BASE = WIDTH_DATA'(64'hfedcba98_000000f0);
 bit initial_value_checked = 0;
 bit stale_ack_checked = 0, concurrent_write_checked = 0;
 integer fh;
@@ -116,6 +117,12 @@ initial begin
 
   wait(!reset);
   src_bfm.init();
+
+  if (WIDTH_DATA > 32) begin
+    avmm_write(INIT_VAL_H, 32'hfedcba98);
+    assert(dut.initial_reload_seq_clk === 0 && dut.initial_value === 0)
+      else $fatal(1, "high word alone committed INIT_VAL");
+  end
 
   // Supersede the first write on the edge that captures its acknowledgement.
   avmm_write(INIT_VAL, 32'h00000010);
@@ -138,7 +145,7 @@ initial begin
   src_bfm.set_transaction_sop(1);
   src_bfm.set_transaction_eop(1);
   src_bfm.push_transaction();
-  assert(qout == 32'h000000f0) else $fatal(1, "accepted data before the latest idle commit");
+  assert(qout == BASE) else $fatal(1, "accepted data before the latest idle commit");
   initial_value_checked = 1;
 
   src_bfm.set_transaction_data(96'h04000000_01000000_ff000000);
@@ -153,7 +160,7 @@ end
 always @(posedge streamer_clk) begin
   if (qout_valid) begin
     assert(samples < 4) else $fatal(1, "extra output sample");
-    assert(qout == 32'h000000ff) else $fatal(1, "INIT_VAL was not used as decoder base");
+    assert(qout == (BASE | 'h0f)) else $fatal(1, "INIT_VAL was not used as decoder base");
     samples <= samples + 1;
   end
 end
@@ -172,7 +179,9 @@ initial begin
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
 `ifndef VERILATOR
+`ifndef IVERILOG
   $set_coverage_db_name("run_st_if_7.ucdb");
+`endif
 `endif
   $finish;
 end

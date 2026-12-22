@@ -100,19 +100,19 @@ initial begin
   trigger_in <= '0;
 
   #10;
-  input_data <= { 32'b0011, 32'b0, 32'b00000001_00000001 }; // final trigger: mask=1, pattern=1
+  input_data <= { 32'b0011, 32'b0, WIDTH_DATA'(16'h0101) }; // final trigger: mask=1, pattern=1
   input_valid <= 1;
   #1;
-  input_data <= { STORE0, 32'h2, 32'h000000AA }; // 2 cycles of 0xAA, stored only
+  input_data <= { STORE0, 32'h2, WIDTH_DATA'('hAA) }; // 2 cycles of 0xAA, stored only
   input_valid <= 1;
   #1;
-  input_data <= { STORE1, 32'h3, 32'h000000BB }; // 3 cycles of 0xBB, stored only
+  input_data <= { STORE1, 32'h3, WIDTH_DATA'('hBB) }; // 3 cycles of 0xBB, stored only
   input_valid <= 1;
   #1;
-  input_data <= { REPLAY, 32'h0002, 32'h02 }; // replay 2 stored elements 2 times
+  input_data <= { REPLAY, 32'h0002, WIDTH_DATA'(2) }; // replay 2 stored elements 2 times
   input_valid <= 1;
   #1;
-  input_data <= { 32'h4, 32'h1, 32'h000000CC }; // final qout = 0xCC
+  input_data <= { 32'h4, 32'h1, WIDTH_DATA'('hCC) }; // final qout = 0xCC
   input_valid <= 1;
   #1;
   input_valid <= 0;
@@ -167,7 +167,9 @@ initial begin
   $display("SUCCESS");
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
+`ifndef IVERILOG
   $set_coverage_db_name("run_st_10.ucdb");
+`endif
   $finish;
 end
 

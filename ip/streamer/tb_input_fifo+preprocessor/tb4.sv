@@ -63,29 +63,11 @@ initial begin
 end
 
 // checker for expected output
-integer i;
 bit output_checked = 0, timing_checked = 0;
 initial begin
   rdreq <= 0;
   #40 rdreq <= 1; // delayed trigger
-  @(posedge clk iff rdreq);
-  assert(q == 'h00000000000000ff000001ff) else $fatal;
-  @(posedge clk iff rdreq);
-  assert(q == 'h00000000000000ff000003ff) else $fatal;
-  @(posedge clk iff rdreq);
-  assert(q == 'h00000000000000ff000008ff) else $fatal;
-  @(posedge clk iff rdreq);
-  assert(q == 'h00000000000000ff000009ff) else $fatal;
-
-  for (i = 0; i < 4; i++) begin
-   @(posedge clk iff rdreq);
-   assert(q[63:0] == 'h00001234000004ff) else $fatal;
-  end
-
-  @(posedge clk iff rdreq);
-  assert(q == 'h00000000000000ff00000aff) else $fatal;
-  @(posedge clk iff rdreq);
-  assert(q == 'h00000000000000ff00000bff) else $fatal;
+  check_sequence(4, 1);
   output_checked = 1;
 end
 
@@ -94,7 +76,7 @@ initial begin
   @(posedge rdreq);
   repeat (9) @(posedge clk);
   @(negedge clk);
-  assert(q == 'h00000000000000ff00000bff) else $fatal;
+  assert(q == {PASS, 32'hff, WIDTH_DATA'('h0bff)}) else $fatal;
   timing_checked = 1;
 end
 
@@ -123,7 +105,9 @@ initial begin
   $display("SUCCESS");
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
+`ifndef IVERILOG
   $set_coverage_db_name("run_input_pre_4.ucdb");
+`endif
   $finish;
 end
 

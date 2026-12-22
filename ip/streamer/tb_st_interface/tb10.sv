@@ -15,7 +15,8 @@ module tb_st_if_triggers;
   initial begin #0.17; forever #1.3 streamer_clk = ~streamer_clk; end
 `endif
   logic reset = 1;
-  logic [95:0] asi_data = 0;
+  typedef logic [WIDTH_DATA-1:0] sample_t;
+  logic [WIDTH_TRANSPORT-1:0] asi_data = 0;
   logic asi_valid = 0;
   wire asi_ready;
   logic [4:0] avs_s0_address = 0;
@@ -24,7 +25,7 @@ module tb_st_if_triggers;
   wire [31:0] avs_s0_readdata;
   logic [WIDTH_TRIGGER-1:0] trigger_in = 0;
   logic trigger_enable_ext = 0, trigger_force_ext = 0, trigger_reset_ext = 0, gate_in = 0;
-  wire [31:0] qout;
+  wire [WIDTH_DATA-1:0] qout;
   wire qout_valid, qout_strobe, strobe_enable, done, buffer_error, trigger_armed, trigger_activated;
   st_interface dut(.clk, .reset, .asi_data, .asi_valid, .asi_channel(1'b0), .asi_ready,
     .avs_s0_address, .avs_s0_read, .avs_s0_write, .avs_s0_readdata, .avs_s0_writedata,
@@ -35,9 +36,13 @@ module tb_st_if_triggers;
   function automatic logic [31:0] wire_word(input logic [31:0] word);
     wire_word = {word[7:0], word[15:8], word[23:16], word[31:24]};
   endfunction
-  task automatic send(input logic [31:0] ctrl, count, data);
+  task automatic send(input logic [31:0] ctrl, count, input sample_t data);
     @(negedge clk);
-    asi_data = {wire_word(ctrl), wire_word(count), wire_word(data)}; asi_valid = 1;
+    if (WIDTH_DATA > 32)
+      asi_data = {wire_word(ctrl), wire_word(count), wire_word(64'(data) >> 32), wire_word(data)};
+    else
+      asi_data = {wire_word(ctrl), wire_word(count), wire_word(data)};
+    asi_valid = 1;
     do @(posedge clk); while (!asi_ready);
     @(negedge clk); asi_valid = 0;
   endtask
@@ -52,7 +57,7 @@ module tb_st_if_triggers;
     @(negedge clk); avs_s0_read = 0;
   endtask
 
-  logic [31:0] expected [0:31];
+  sample_t expected [0:31];
   int expected_count = 0, samples = 0;
   bit checking = 0;
   int pin_cases = 0, priority_cases = 0;
@@ -61,7 +66,7 @@ module tb_st_if_triggers;
   bit retrigger_checked = 0, reset_pending_checked = 0, reset_active_checked = 0;
   always @(posedge streamer_clk) begin
     if (checking) begin
-      assert(!$isunknown({qout_valid, done, buffer_error, trigger_armed, trigger_activated})) else
+      assert(^{qout_valid, done, buffer_error, trigger_armed, trigger_activated} !== 1'bx) else
         $fatal(1, "unknown public trigger/playback status");
       if (qout_valid) begin
         assert(samples < expected_count) else $fatal(1, "unexpected output sample");
@@ -94,7 +99,7 @@ module tb_st_if_triggers;
     while (!trigger_activated && n < 200) begin @(negedge streamer_clk); n++; end
     assert(trigger_activated) else $fatal(1, "matching/forced trigger did not activate");
   endtask
-  task automatic complete(input logic [31:0] final_value);
+  task automatic complete(input sample_t final_value);
     int n;
     n = 0;
     while (!done && n < 300) begin @(negedge streamer_clk); n++; end
@@ -103,7 +108,7 @@ module tb_st_if_triggers;
     assert(samples == expected_count && !buffer_error && !qout_valid && qout === final_value) else
       $fatal(1, "incorrect completed trigger transaction: samples=%0d/%0d qout=%h", samples, expected_count, qout);
   endtask
-  task automatic load_single(input logic [7:0] p, m, input logic [31:0] payload);
+  task automatic load_single(input logic [7:0] p, m, input sample_t payload);
     expected_count = 3;
     for (int n = 0; n < 3; n++) expected[n] = payload;
     send(3, 0, {16'b0, m, p});
@@ -113,7 +118,8 @@ module tb_st_if_triggers;
     repeat (12) @(negedge clk); // prefill output even when playback is the faster clock
   endtask
 
-  logic [31:0] payload, status, ctrl;
+  sample_t payload;
+  logic [31:0] status, ctrl;
   logic [7:0] bit_mask, match_value;
   integer fh;
   initial begin
@@ -128,7 +134,7 @@ module tb_st_if_triggers;
           // deferred while a trigger program is armed or playback is active.
           mm_write(GATING_W, 3);
           repeat (20) @(negedge clk);
-          payload = 32'h12340000 | (b << 8) | (polarity << 4) | source;
+          payload = sample_t'(64'h89ab765412340000 | (b << 8) | (polarity << 4) | source);
           load_single(match_value, bit_mask, payload);
           trigger_in = match_value;
           repeat (12) @(negedge streamer_clk);
@@ -147,6 +153,12 @@ module tb_st_if_triggers;
           assert(status[3:0] === 4'b0010) else $fatal(1, "trigger completion status readback=%h", status);
           mm_read(EXT_TRIG_IN, status);
           assert(status[7:0] === match_value) else $fatal(1, "trigger pin readback mismatch");
+          mm_read(QOUT, status);
+          assert(status === 32'(sample_t'(~payload))) else $fatal(1, "low QOUT mismatch");
+          if (WIDTH_DATA > 32) begin
+            mm_read(QOUT_H, status);
+            assert(status === (64'(sample_t'(~payload)) >> 32)) else $fatal(1, "high QOUT mismatch");
+          end
           pin_cases++;
           pin_cases_checked[4*b + 2*polarity + source] = 1;
         end
@@ -193,7 +205,7 @@ module tb_st_if_triggers;
     await_armed();
     repeat (12) begin
       @(negedge streamer_clk);
-      assert(samples == 3 && !qout_valid && !done && qout === 32'h11112222) else $fatal(1, "retrigger pause/reset failed");
+      assert(samples == 3 && !qout_valid && !done && qout === sample_t'(32'h11112222)) else $fatal(1, "retrigger pause/reset failed");
     end
     trigger_in = 8'h80;
     complete(32'habcdef01);
@@ -215,7 +227,7 @@ module tb_st_if_triggers;
     clear_all();
     load_single(2, 2, 32'h98765432);
     trigger_enable_ext = 1; trigger_in = 2;
-    complete(~32'h98765432);
+    complete(~sample_t'(32'h98765432));
     reset_active_checked = 1;
 
     assert(pin_cases == 32 && priority_cases == 4 && retrigger_checked && reset_pending_checked && reset_active_checked)

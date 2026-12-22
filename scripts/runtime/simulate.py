@@ -65,9 +65,37 @@ def sources(project):
     return [*files, project / "ip/misc/delay.sv", project / "ip/pp_response_bridge/pp_host_bus.sv"]
 
 
+def icarus_sources(project, out):
+    """Translate two Quartus 24.1 constructs only in the simulation directory."""
+    for path in sources(project):
+        if path.name in ("altera_merlin_axi_master_ni.sv", "altera_std_synchronizer.v"):
+            # Unused AXI master; altera_mf already provides the synchronizer.
+            continue
+        if path.name == "altera_merlin_axi_slave_ni.sv":
+            # Overlapping implications: check on the same rising edge.
+            text, n = re.subn(
+                r"ERROR_\w+:\s*assert property \( @\(posedge aclk\)\s*"
+                r"disable iff \(areset\) \((\S+) \|-> (\S+)\)\s*\);",
+                r"always @(posedge aclk) if (!areset && (\1) && !(\2)) "
+                r'$fatal(1, "AXI response FIFO assertion failed");', path.read_text())
+            if n != 5:
+                raise ValueError(f"Unexpected AXI assertions: {path}")
+        elif path.name == "altera_merlin_width_adapter.sv":
+            text, n = re.subn(r"(\w+_array)\s+= '\{RATIO \{0\} \};",
+                              r"for (int i=0; i<RATIO; i++) \1[i] = 0;", path.read_text())
+            if n != 2:
+                raise ValueError(f"Unexpected width adapter: {path}")
+        else:
+            yield path
+            continue
+        copy = out / path.name
+        copy.write_text(text)
+        yield copy
+
+
 def run(out, log, command):
     with (out / log).open("w") as stream:
-        result = subprocess.run(command, cwd=out, stdout=stream, stderr=subprocess.STDOUT, timeout=300)
+        result = subprocess.run(command, cwd=out, stdout=stream, stderr=subprocess.STDOUT, timeout=600)
     text = (out / log).read_text(errors="replace")
     if result.returncode or re.search(r"\*\* (Error|Fatal)", text):
         raise RuntimeError(f"{out / log}:\n{text[-1600:]}")
@@ -79,6 +107,7 @@ def main():
     parser.add_argument("project", type=Path, help="directory containing the generated base_hps system")
     parser.add_argument("output", type=Path, nargs="?", help="isolated simulation directory")
     parser.add_argument("--reference", type=Path, help="previous simulation directory for cycle comparison")
+    parser.add_argument("--icarus", type=Path, metavar="QUARTUS_SIM_LIB", help="use Icarus with Quartus simulation libraries")
     args = parser.parse_args()
     project = args.project.resolve()
     stamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S-%f%z")
@@ -88,18 +117,32 @@ def main():
     out.mkdir(parents=True, exist_ok=False)
     print("Runtime logs and traces:", out, flush=True)
     (out / "system.svh").write_text(system(project))
-    run(out, "vlib.log", ["vlib", "work"])
-    run(out, "vlog.log", ["vlog", "-sv", f"+incdir+{project}/ip/streamer", f"+incdir+{out}",
-                          *sources(project), HERE / "playback.sv"])
+    width = int((project / "pp_width.tcl").read_text().split()[-1])
+    if args.icarus:
+        lib = args.icarus.resolve()
+        rtl = list(icarus_sources(project, out))
+    else:
+        run(out, "vlib.log", ["vlib", "work"])
+        run(out, "vlog.log", ["vlog", "-sv", f"+define+PP_DATA_WIDTH={width}",
+                              f"+incdir+{project}/ip/streamer", f"+incdir+{project}/ip/combiner", f"+incdir+{out}",
+                              *sources(project), HERE / "playback.sv"])
     failures = []
     for rate in RATES:
         print(datetime.now().astimezone().isoformat(timespec="seconds"), project, rate, "MHz", flush=True)
         trace = out / f"trace-{rate}.txt"
         try:
-            text = run(out, f"vsim-{rate}.log", [
-                "vsim", "-c", "-t", "1ps", "-L", "altera_mf_ver", "-L", "lpm_ver",
-                "-do", "onbreak {quit -code 1}; onerror {quit -code 1}; run -all; quit -code 0",
-                f"-gMHz={rate}", "playback"])
+            if args.icarus:
+                run(out, f"iverilog-{rate}.log", [
+                    "iverilog", "-g2012", "-gsupported-assertions", "-DIVERILOG", f"-DPP_DATA_WIDTH={width}",
+                    "-s", "playback", f"-Pplayback.MHz={rate}", "-o", "simulation",
+                    f"-I{project}/ip/streamer", f"-I{project}/base_hps/synthesis/submodules",
+                    *rtl, HERE / "playback.sv", "-l", lib / "altera_mf.v", "-l", lib / "220model.v"])
+                text = run(out, f"vvp-{rate}.log", ["vvp", "-N", "simulation"])
+            else:
+                text = run(out, f"vsim-{rate}.log", [
+                    "vsim", "-c", "-t", "1ps", "-L", "altera_mf_ver", "-L", "lpm_ver",
+                    "-do", "onbreak {quit -code 1}; onerror {quit -code 1}; run -all; quit -code 0",
+                    f"-gMHz={rate}", "playback"])
             if "TEST PASS:" not in text or not trace.is_file() or not trace.stat().st_size:
                 raise RuntimeError(f"Incomplete run for {rate} MHz")
             print("\n".join(line for line in text.splitlines() if "CHECK " in line or "TEST PASS:" in line))

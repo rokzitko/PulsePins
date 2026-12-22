@@ -65,7 +65,7 @@ bit checker_done = 0;
 
 always @(posedge clk) begin
   if (qout_valid) begin
-    assert(samples < 6 && qout === 32'h87654321) else
+    assert(samples < 6 && qout === WIDTH_DATA'(32'h87654321)) else
       $fatal(1, "final-value test sample %0d: got %h", samples, qout);
     samples++;
   end
@@ -76,7 +76,7 @@ initial begin
   // The terminator changes qout without adding a valid sample, then holds it.
   repeat (8) begin
     @(negedge clk);
-    assert(samples == 6 && qout === 32'hffffffff && !qout_valid && !buffer_error) else
+    assert(samples == 6 && qout === '1 && !qout_valid && !buffer_error) else
       $fatal(1, "final value/count not held: samples=%0d qout=%h", samples, qout);
   end
   checker_done = 1;
@@ -86,13 +86,13 @@ initial begin
   input_data <= 32'b0;
   input_valid <= 0;
   #10
-  input_data <= { 32'b0011, 32'b0, 32'b00000001_00000001 }; // trigger: 'b11 (trigger, final), mask, pattern
+  input_data <= { 32'b0011, 32'b0, WIDTH_DATA'(16'h0101) }; // trigger: 'b11 (trigger, final), mask, pattern
   input_valid <= 1;
   #1
-  input_data <= { 32'h0, 32'h6, 32'h87654321 }; // 6 elements
+  input_data <= { 32'h0, 32'h6, WIDTH_DATA'(32'h87654321) }; // 6 elements
   input_valid <= 1;
   #1
-  input_data <= { 32'h4, 32'h1, 32'hffffffff }; // final
+  input_data <= { 32'h4, 32'h1, {WIDTH_DATA{1'b1}} }; // final
   input_valid <= 1;
   #1
   input_valid <= 0;
@@ -118,7 +118,9 @@ initial begin
   $display("SUCCESS");
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
+`ifndef IVERILOG
   $set_coverage_db_name("run_st_6.ucdb");
+`endif
   $finish;
 end
 

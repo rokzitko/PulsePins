@@ -6,6 +6,16 @@ import pytest
 from pulsepins import Timeline, TimelineError
 
 
+@pytest.mark.parametrize("width", [16, 24, 32, 48, 64])
+def test_timeline_top_channel(width):
+    tl = Timeline(width=width, initial_value=1)
+    tl.channel("top", width - 1)
+    tl.pulse("top", 0, 1)
+    assert tl.records() == [(1, (1 << (width - 1)) | 1)]
+    with pytest.raises(TimelineError):
+        tl.channel("too high", width)
+
+
 def test_timeline_compiles_overlapping_channels():
     tl = Timeline()
     tl.channel("laser", 0)

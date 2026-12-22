@@ -141,7 +141,8 @@ default is 10000 (10 ms)
 ### Test15
 
 Test for retriggering. It alternates between two trigger conditions, one set by ``-p``, ``-m`` and
-another set by ``-r`` and ``-n`` pair.
+another set by ``-r`` and ``-n`` pair. Each stage emits `-v` runs. The sample value is the stage
+index plus the run index shifted left by half the configured data width, modulo the bus width.
 
 Additional parameters:
 
@@ -154,7 +155,7 @@ Additional parameters:
 ### Test 19
 
 Pseudorandom generator (xoroshiro128+) test. If ``-c`` value is larger than 0, a given number of
-random variates is produced and output on all 32 output lines. If ``-c`` value is zero, an
+random variates is produced and output on all configured data lines. If ``-c`` value is zero, an
 infinite stream is generated.
 
 ### Test 20

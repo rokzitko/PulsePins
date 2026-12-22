@@ -298,7 +298,7 @@ public:
     std::size_t bits_available = 0;
     [[maybe_unused]] const control_t control = read_fifo_field<control_t, WIDTH_CONTROL>(word, bits_available);
     const count_t count = read_fifo_field<count_t, WIDTH_COUNTER>(word, bits_available);
-    const value_t value = read_fifo_field<value_t, WIDTH_DATA>(word, bits_available);
+    const value_t value = read_fifo_field<value_t, Sample::words*WIDTH_AVS_BUS>(word, bits_available);
     return el{count, value}; // regular element
   }
 

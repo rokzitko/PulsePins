@@ -35,15 +35,15 @@ inline std::string setw_l(std::string s, std::string_view w) {
   return ss.str();
 }
 
-// uint32_t as 0x00112233, zero padded
-inline std::string hex8(uint32_t x) {
+// At least eight digits, without truncating wide sample values.
+inline std::string hex8(uint64_t x) {
   std::stringstream ss;
   ss << "0x" << std::setw(8) << std::setfill('0') << std::hex << x;
   return ss.str();
 }
 
-// uint32_t as 1_234_567_890, right aligned
-inline std::string dec13(uint32_t x) {
+// Decimal with separators, right aligned
+inline std::string dec13(uint64_t x) {
   std::stringstream ss;
   ss << std::setw(13) << std::setfill(' ') << with_underscores(x);
   return ss.str();

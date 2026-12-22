@@ -9,15 +9,16 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include "../../c++/data_width.hh"
 
 namespace spi_payload {
 
 class SpiRleEncoder {
  public:
-  static constexpr int kOutputWidth = 32;
+  static constexpr int kOutputWidth = WIDTH_DATA;
 
   struct Token {
-    uint32_t pins = 0;
+    value_t pins = 0;
     uint32_t repeat = 0;
   };
 
@@ -168,19 +169,19 @@ class SpiRleEncoder {
     return cfg_.chip_select_active_high ? selected : !selected;
   }
 
-  uint32_t compose_pins(bool sclk, bool mosi, bool selected, bool aux) const {
-    uint32_t pins = 0;
-    pins |= (static_cast<uint32_t>(sclk) & 1u) << cfg_.bit_sclk;
-    pins |= (static_cast<uint32_t>(mosi) & 1u) << cfg_.bit_mosi;
-    pins |= (static_cast<uint32_t>(physical_cs_level(selected)) & 1u) << cfg_.bit_cs;
-    pins |= (static_cast<uint32_t>(aux) & 1u) << cfg_.bit_aux;
+  value_t compose_pins(bool sclk, bool mosi, bool selected, bool aux) const {
+    value_t pins = 0;
+    pins |= (static_cast<value_t>(sclk) & 1u) << cfg_.bit_sclk;
+    pins |= (static_cast<value_t>(mosi) & 1u) << cfg_.bit_mosi;
+    pins |= (static_cast<value_t>(physical_cs_level(selected)) & 1u) << cfg_.bit_cs;
+    pins |= (static_cast<value_t>(aux) & 1u) << cfg_.bit_aux;
     return pins;
   }
 
   void emit_state(bool sclk, bool mosi, bool selected, bool aux, uint32_t ticks) {
     if (ticks == 0)
       return;
-    const uint32_t pins = compose_pins(sclk, mosi, selected, aux);
+    const value_t pins = compose_pins(sclk, mosi, selected, aux);
     if (!tokens_.empty() && tokens_.back().pins == pins) {
       tokens_.back().repeat += ticks;
     } else {

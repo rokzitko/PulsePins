@@ -21,6 +21,7 @@
 #include "tidbit.hh"
 #include "address_map.hh"
 #include "config.h"
+#include "data_register.hh"
 #include "fpga.hh"
 
 // Returns a string representing the trigger input and control (enable, force, reset) signals
@@ -79,7 +80,7 @@ constexpr port_t C_VALUE3 = 0b1110;
 constexpr port_t C_VALUE4 = 0b1111;
 
 static_assert(address_map::contains(address_map::h2f::combiner_trig, C_VALUE4*4));
-static_assert(address_map::contains(address_map::h2f::combiner_qout, C_VALUE4*4));
+static_assert(address_map::contains(address_map::h2f::combiner_qout, C_VALUE4*4 + (WIDTH_DATA > 32 ? 64 : 0)));
 
 // config port bits
 constexpr int B_FORCEo = 16;
@@ -112,13 +113,34 @@ static_assert(RB_MASK & (1ULL << B_RB4));
 
 class combiner {
 private:
-  using Value = uint32_t;
+  using Value = value_t;
+
+  // Only the output combiner has a high bank; trigger registers remain
+  // single-word even when the sample width exceeds 32 bits.
+  class port {
+    loc low;
+    bool output_path;
+  public:
+    port(const mm &dev, std::uintptr_t base, std::uintptr_t offset, std::string name) :
+      low(dev, base, offset, name), output_path(base == address_map::h2f::combiner_qout.base) {}
+
+    void write(Value v) const {
+      if (output_path)
+        write_sample(low, 64, v);
+      else
+        low.write(uint32_t(v));
+    }
+
+    Value read() const {
+      return output_path ? read_sample(low, 64) : low.read();
+    }
+  };
 
   loc lcfg;
-  loc inverto, invert1, invert2, invert3, invert4;
-  loc masko, mask1, mask2, mask3, mask4;
-  loc valueo, value1, value2, value3, value4;
-  Value c; // cfg
+  port inverto, invert1, invert2, invert3, invert4;
+  port masko, mask1, mask2, mask3, mask4;
+  port valueo, value1, value2, value3, value4;
+  uint32_t c; // cfg
   const int NR = 4;
 
   void validate_port_index(const int n, const char *operation) const {
@@ -161,7 +183,7 @@ public:
   }
 
   // Replace the raw configuration register. Useful for low-level bring-up and debugging.
-  void cfg(Value _c) {
+  void cfg(uint32_t _c) {
     c = _c;
     lcfg.write(c);
   }
@@ -173,7 +195,7 @@ public:
   // Restore the hardware-reset equivalent: input 1 passes through unchanged and no
   // stored force/readback settings affect the output path.
   void reset_passthrough() {
-    constexpr Value all_bits = static_cast<Value>(~Value{0});
+    constexpr Value all_bits = DATA_MASK;
     cfg(static_cast<Value>(comb_mode::SEL1));
     for (int i = 0; i <= NR; i++) {
       invert(i, 0);
@@ -438,22 +460,26 @@ public:
     };
 
     rnd32 rng;
+    const auto sample = [&]() {
+      const uint64_t lo = rng();
+      return static_cast<Value>(((uint64_t{rng()} << 32) | lo) & DATA_MASK);
+    };
     Value v;
     int rc = 0;
     for (int i = 0; i < port_count; i++) {
-      v = rng();
+      v = sample();
       invert(i, v);
       if (get_invert(i) != v) {
         rc = 1;
         break;
       }
-      v = rng();
+      v = sample();
       mask(i, v);
       if (get_mask(i) != v) {
         rc = 2;
         break;
       }
-      v = rng();
+      v = sample();
       force(i, v);
       if (get_force(i) != v) {
         rc = 3;
@@ -480,6 +506,8 @@ public:
     combiner::combiner(dev, base, name) {}
 
   void mode(const trig_mode m) {
+    if (!HAS_AUX && m == trig_mode::AUX)
+      throw std::invalid_argument("AUX pins are used for 48-bit data");
     combiner::mode(static_cast<comb_mode>(m));
   }
 

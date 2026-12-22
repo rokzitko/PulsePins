@@ -22,6 +22,7 @@ nav:
   - Command line:
     - Overview and shared behavior:
       - pptool command family: pptool.md
+      - FPGA and software information: ppinfo.md
       - Return codes: return_codes.md
     - Generate output:
       - Repeating output smoke test: pphelloworld.md

@@ -53,6 +53,11 @@ while (($#)); do
 done
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [[ ! -f "$ROOT_DIR/width.mk" ]]; then
+  # Direct invocation from the source tree uses the same profile as make.
+  width=$(make -s --no-print-directory -C "$ROOT_DIR" print-width)
+  ROOT_DIR="$ROOT_DIR/.build/$width"
+fi
 
 RBF_PATH="${ROOT_DIR}/pulsepins.rbf"
 PPTOOL_PATH="${ROOT_DIR}/c++/pptool"
@@ -62,7 +67,7 @@ PPWEBGUI_PATH="${ROOT_DIR}/c++/ppwebgui"
 # `pptool` symlink front-ends expected by the on-board CLI smoke checks.
 SYMLINKS=(
   pptest ppmstest ppdmatest ppfg ppreset pptrig ppdelay ppqout ppaux
-  ppcounter ppts ppgpsdo pptemp ppfreq ppread ppplay ppvcd pphelloworld
+  ppcounter ppts ppgpsdo pptemp ppfreq ppread ppplay ppvcd pphelloworld ppinfo
 )
 
 LOG_DIR="$(mktemp -d -t pulsepins-board-smoke-XXXXXX)"
@@ -506,6 +511,7 @@ run_step "Deploy bitstream and binaries" deploy deploy_artifacts
 run_step "Discover board IP" discover-ip discover_board_ip
 
 section "pptool Smoke"
+run_step "ppinfo -vvv" ppinfo ssh "${TARGETHOST}" './ppinfo -vvv'
 run_step "ppcounter -test1 -check" ppcounter smoke_ppcounter
 capture_common_metadata_from_log "${LOG_DIR}/ppcounter.log"
 capture_binary_version_from_log pptool "${LOG_DIR}/ppcounter.log"

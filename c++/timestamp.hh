@@ -126,6 +126,8 @@ public:
     void selA(const int i) {
     if (i < 0 || i > 7)
       throw std::out_of_range("timestamp::selA selector must be in range 0..7");
+    if (!HAS_AUX && i == TS_SEL_PIO_AUX_IN0)
+      throw std::invalid_argument("AUX timestamp source unavailable with 48-bit data");
     pio_cfg.clear((1 << 2) + (1 << 3) + (1 << 4));
     pio_cfg.set(i << 2);
   }

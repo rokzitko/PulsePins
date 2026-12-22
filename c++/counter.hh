@@ -390,21 +390,21 @@ public:
   }
 
   void write_sel0(const uint32_t ch) {
-    if (ch >= 32)
+    if (ch >= WIDTH_DATA)
       throw std::runtime_error("sel0 out of range");
     sel0 = static_cast<int>(ch);
     lsel0.write(ch);
   }
 
   void write_sel1(const uint32_t ch) {
-    if (ch >= 32)
+    if (ch >= WIDTH_DATA)
       throw std::runtime_error("sel1 out of range");
     sel1 = static_cast<int>(ch);
     lsel1.write(ch);
   }
 
   void write_sel2(const uint32_t ch) {
-    if (ch >= 32)
+    if (ch >= WIDTH_DATA)
       throw std::runtime_error("sel2 out of range");
     sel2 = static_cast<int>(ch);
     lsel2.write(ch);

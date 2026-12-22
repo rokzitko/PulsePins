@@ -18,7 +18,7 @@ module rl_encoder_if
 input wire clk,
 input wire reset,
 
-output wire [cfg::WIDTH_TOTAL-1:0] aso_data,
+output wire [cfg::WIDTH_TRANSPORT-1:0] aso_data,
 output wire aso_valid,
 input wire aso_ready,
 
@@ -60,7 +60,8 @@ rl_encoder rl0 (
 .overflow
 );
 
-assign aso_data = { {cfg::WIDTH_CONTROL{1'b0}}, j };
+assign aso_data = { {cfg::WIDTH_CONTROL{1'b0}}, j[cfg::WIDTH_DATA +: cfg::WIDTH_COUNTER],
+                    {(cfg::WIDTH_TRANSPORT-cfg::WIDTH_TOTAL){1'b0}}, j[cfg::WIDTH_DATA-1:0] };
 
 assign aso_valid = ~empty;
 assign rdreq = aso_valid && aso_ready; // dequeue only when downstream accepts valid data
@@ -112,11 +113,11 @@ end
 logic [31:0] crc_out;
 logic        crc_valid;
 
-crc32 crc32_inst (
+crc32 #(.WIDTH(cfg::WIDTH_DATA)) crc32_inst (
  .clk(input_clk),
  .reset(input_reset),
  .data_en(is_valid),
- .data_in(qin[31:0]),
+ .data_in(qin),
  .crc_out(crc_out),
  .crc_valid(crc_valid)
 );

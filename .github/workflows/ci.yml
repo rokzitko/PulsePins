@@ -33,6 +33,24 @@ jobs:
           g++ -std=c++17 -O2 -Wall -Wextra tools/rle32_to_vcd/rle32_to_vcd.cc -o /tmp/rle32_to_vcd
           make -C tools/spi_payload clean && make -C tools/spi_payload
 
+  sample-widths:
+    name: ${{ matrix.width }}-bit samples
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [16, 24, 32, 48, 64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iverilog rsync
+      - name: Test sample operations, transport and RTL
+        run: make -j4 DATA_WIDTH=${{ matrix.width }} check-profile
+
   icarus-tests:
     name: Icarus testbenches
     runs-on: ubuntu-24.04

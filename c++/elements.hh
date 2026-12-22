@@ -24,6 +24,7 @@ enum class counter_kind_t { plain, strobe, nostrobe };
 enum class value_kind_t { plain, bitload, bitset, bitclear, bitflip, bitnot, bit_and, bit_or, bitxor, bitxnor, bitsll, bitsrl, trigger };
 
 inline value_t apply_value_kind(value_kind_t kind, value_t operand, value_t previous) {
+  previous &= DATA_MASK;
   switch (kind) {
     case value_kind_t::plain:
     case value_kind_t::bitload:
@@ -36,7 +37,7 @@ inline value_t apply_value_kind(value_kind_t kind, value_t operand, value_t prev
     case value_kind_t::bitflip:
       return previous ^ operand;
     case value_kind_t::bitnot:
-      return ~previous;
+      return ~previous & DATA_MASK;
     case value_kind_t::bit_and:
       return operand & previous;
     case value_kind_t::bit_or:
@@ -44,11 +45,11 @@ inline value_t apply_value_kind(value_kind_t kind, value_t operand, value_t prev
     case value_kind_t::bitxor:
       return operand ^ previous;
     case value_kind_t::bitxnor:
-      return ~(operand ^ previous);
+      return ~(operand ^ previous) & DATA_MASK;
     case value_kind_t::bitsll:
-      return sll(previous, operand);
+      return operand >= WIDTH_DATA ? 0 : (previous << operand) & DATA_MASK;
     case value_kind_t::bitsrl:
-      return srl(previous, operand);
+      return operand >= WIDTH_DATA ? 0 : previous >> operand;
   }
   throw std::runtime_error("Unknown value kind");
 }
@@ -130,7 +131,7 @@ class Value
 protected:
   value_t v;
 public:
-  Value(value_t _v) : v(_v) {}
+  Value(value_t _v) : v(Sample::checked(_v)) {}
   virtual ~Value() = default;
   value_t value() const { return v; }
   virtual std::string value_str() const{
@@ -325,7 +326,7 @@ private:
   el(control_t control, count_t count, value_t value, counter_kind_t counter_kind_, value_kind_t value_kind_)
       : y(control),
         c(count),
-        v(value),
+        v(Sample::checked(value)),
         counter_kind(counter_kind_),
         value_kind(value_kind_) {
     if (type_from_control(y) == el_type::replay)

@@ -31,7 +31,9 @@ This directory contains the board-control code that configures the FPGA fabric, 
 
 ## C++ architecture
 
-At a high level the control flow is:
+`ppinfo` runs before `HostRuntime` construction. It reads the FPGA identity through read-only mappings and checks the ABI before inspecting device status. This keeps the command safe to use during playback.
+
+For the other `pptool` modes the control flow is:
 
 1. `main()` in `pptool.cc` builds a `HostRuntime`, which parses options, applies shared process/bootstrap behavior, constructs the single `FPGA` instance, and performs the startup frequency-meter report.
 2. `startup.hh` applies clock-selection and PLL configuration before command execution begins.
@@ -126,8 +128,8 @@ That order mirrors the path a user command takes from CLI invocation down to FPG
 
 ## Verification and related docs
 
-- build C++ tools: `make -C c++ build`
-- run unit tests: `make -C c++ test`
+- build ARM tools and the matching header: `make DATA_WIDTH=48 c++` (default width: 32)
+- run host unit tests: `make -C c++ DATA_WIDTH=48 USE_PREGENERATED=1 test`
 - check whitespace rules: `make -C c++ lint-whitespace`
 - broader contributor workflow: `HACKING.md`
 - C++ API overview: `docs/docs/cpp.md`

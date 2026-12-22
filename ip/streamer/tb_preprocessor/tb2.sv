@@ -25,12 +25,10 @@ initial begin
 end
 
 // Interface
-reg [WIDTH_TOTAL-1:0] din;
+`include "directed.svh"
 reg din_valid;
 wire din_ready;
 
-wire [WIDTH_TOTAL-1:0] dout;
-wire dout_valid;
 reg dout_ready;
 
 always @(posedge clk) begin
@@ -46,7 +44,7 @@ preprocessor dut(
 .clk,
 .reset,
 
-.din,
+.din(cov_din),
 .din_valid,
 .din_ready,
 
@@ -216,93 +214,48 @@ initial begin
 end
 
 // checker for expected output
-integer i;
 int infinite_cycles_checked = 0;
 bit finite_checked = 0;
 initial begin
   // [X]
-  @(posedge clk iff dout_valid);
-  assert(dout == 'h00000000000000ff000001ff) else $fatal;
-  @(posedge clk iff dout_valid);
-  assert(dout == 'h00000000000000ff000003ff) else $fatal;
-  @(posedge clk iff dout_valid);
-  assert(dout == 'h00000000000000ff000008ff) else $fatal;
-  @(posedge clk iff dout_valid);
-  assert(dout == 'h00000000000000ff000009ff) else $fatal;
+  check_prefix();
 
   // [A], once
-  for (i = 0; i < 1; i++) begin
-   @(posedge clk iff dout_valid);
-   assert(dout[63:0] == 'h00001234000004ff) else $fatal;
-   @(posedge clk iff dout_valid);
-   assert(dout[63:0] == 'h00001234000005ee) else $fatal;
-   @(posedge clk iff dout_valid);
-   assert(dout[63:0] == 'h00001234000006dd) else $fatal;
-   @(posedge clk iff dout_valid);
-   assert(dout[63:0] == 'h00001234000007cc) else $fatal;
-  end
+  check_four();
 
   // [Y]
-  @(posedge clk iff dout_valid);
-  assert(dout == 'h00000000000000ff00000aff) else $fatal;
-  @(posedge clk iff dout_valid);
-  assert(dout == 'h00000000000000ff00000bff) else $fatal;
+  check_pass('h0aff);
+  check_pass('h0bff);
 
   // [B]
-  @(posedge clk iff dout_valid);
-  assert(dout[63:0] == 'h00001234000004ff) else $fatal;
+  check_replay('h04ff);
 
   // [C]
-  @(posedge clk iff dout_valid);
-  assert(dout[63:0] == 'h00001234000004ff) else $fatal;
-  @(posedge clk iff dout_valid);
-  assert(dout[63:0] == 'h00001234000005ee) else $fatal;
+  check_replay('h04ff);
+  check_replay('h05ee);
 
   // [D]
-  for (i=0; i<2; i++) begin
-    @(posedge clk iff dout_valid);
-    assert(dout[63:0] == 'h00001234000004ff) else $fatal;
-  end
+  repeat (2) check_replay('h04ff);
 
   // [E]
-  for (i=0; i<2; i++) begin
-    @(posedge clk iff dout_valid);
-    assert(dout[63:0] == 'h00001234000004ff) else $fatal;
-    @(posedge clk iff dout_valid);
-    assert(dout[63:0] == 'h00001234000005ee) else $fatal;
+  repeat (2) begin
+    check_replay('h04ff);
+    check_replay('h05ee);
   end
 
   // [F], [G], [H], 6 times in total
-  for (i = 0; i < 6; i++) begin
-   @(posedge clk iff dout_valid);
-   assert(dout[63:0] == 'h00001234000004ff) else $fatal;
-   @(posedge clk iff dout_valid);
-   assert(dout[63:0] == 'h00001234000005ee) else $fatal;
-   @(posedge clk iff dout_valid);
-   assert(dout[63:0] == 'h00001234000006dd) else $fatal;
-   @(posedge clk iff dout_valid);
-   assert(dout[63:0] == 'h00001234000007cc) else $fatal;
-   @(posedge clk iff dout_valid);
-    assert(dout[63:0] == 'h00001234000008bb) else $fatal;
-   @(posedge clk iff dout_valid);
-    assert(dout[63:0] == 'h00001234000009aa) else $fatal;
-   @(posedge clk iff dout_valid);
-    assert(dout[63:0] == 'h0000123400000a99) else $fatal;
-   @(posedge clk iff dout_valid);
-    assert(dout[63:0] == 'h0000123400000b88) else $fatal;
+  repeat (6) begin
+    check_four();
+    check_replay('h08bb);
+    check_replay('h09aa);
+    check_replay('h0a99);
+    check_replay('h0b88);
   end
   finite_checked = 1;
 
   // [I]
-  for (i = 0; ; i++) begin
-   @(posedge clk iff dout_valid);
-   assert(dout[63:0] == 'h00001234000004ff) else $fatal;
-   @(posedge clk iff dout_valid);
-   assert(dout[63:0] == 'h00001234000005ee) else $fatal;
-   @(posedge clk iff dout_valid);
-   assert(dout[63:0] == 'h00001234000006dd) else $fatal;
-   @(posedge clk iff dout_valid);
-   assert(dout[63:0] == 'h00001234000007cc) else $fatal;
+  forever begin
+    check_four();
    infinite_cycles_checked++;
   end
 end
@@ -333,11 +286,12 @@ initial begin
   $display("SUCCESS");
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
+`ifndef IVERILOG
   $set_coverage_db_name("run_pre_2.ucdb");
+`endif
   $finish;
 end
 
-wire [95:0] cov_din = din;
 wire cov_valid = din_valid, cov_ready = din_ready, cov_output = dout_valid;
 wire cov_output_ready = dout_ready, cov_active = dut.active, cov_infinite = dut.infinite;
 `include "scenarios.svh"

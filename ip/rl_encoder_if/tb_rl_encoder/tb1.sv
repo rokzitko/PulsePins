@@ -69,12 +69,12 @@ end
 initial begin
    wait (dut.wrreq == 1);
    @(posedge clk);
-   assert(dut.j == 'h0000000300000011) else $fatal;
+   assert(dut.j == {32'd3, cfg::WIDTH_DATA'('h11)}) else $fatal;
    #1;
 
    wait (dut.wrreq == 1);
    @(posedge clk);
-   assert(dut.j == 'h0000000400000022) else $fatal;
+   assert(dut.j == {32'd4, cfg::WIDTH_DATA'('h22)}) else $fatal;
    checker_done = 1;
 end
 

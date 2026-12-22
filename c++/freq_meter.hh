@@ -69,7 +69,10 @@ public:
     return static_cast<useconds_t>(std::max<long long>(1, wait_us));
   }
 
-  freq_meter(const mm &dev, const address_map::H2fRegion base, const bool _verbose = false) :
+  enum class Setup { configure, observe };
+
+  freq_meter(const mm &dev, const address_map::H2fRegion base, const bool _verbose = false,
+    const Setup setup = Setup::configure) :
     lctl(dev, base.base, 0, "fm/ctl"),
     lgate_len(dev, base.base, 4, "fm/gate_len"),
     ln_ch(dev, base.base, 8, "fm/n_ch"),
@@ -80,7 +83,10 @@ public:
       throw std::runtime_error("freq_meter: unexpected channel count");
     if (verbose)
       std::cout << "freq_meter: n_ch=" << std::dec << n_ch << std::endl;
-    set_gate_len(default_gate_len);
+    if (setup == Setup::observe)
+      gate_len = normalize_gate_len(lgate_len.read());
+    else
+      set_gate_len(default_gate_len);
     lresult.reserve(n_ch);
     for (int i = 0; i < n_ch; i++)
       lresult.emplace_back(dev, base.base, 0x10 + 4*i, "fm/result_" + std::to_string(i));
@@ -106,6 +112,10 @@ public:
 
   auto get_gate_len() const {
     return gate_len;
+  }
+
+  bool enabled() const {
+    return (lctl.read() & 1U) != 0;
   }
 
   // Convenience wrapper around `set_gate_len`, using seconds instead of raw cycles.

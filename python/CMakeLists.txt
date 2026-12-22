@@ -33,9 +33,10 @@ nanobind_add_module(pp
   pp_bind_counters.cc)
 nanobind_add_module(pp_impl pp_impl.cc)
 
+set(PP_HPS_DIR "${CMAKE_SOURCE_DIR}/.." CACHE PATH "Directory containing the matching hps_0.h")
 target_include_directories(pp
-    PRIVATE ${CMAKE_SOURCE_DIR}/../c++
-            ${CMAKE_SOURCE_DIR}/..
+    PRIVATE ${PP_HPS_DIR}
+            ${CMAKE_SOURCE_DIR}/../c++
             ${CMAKE_SOURCE_DIR}/../tidbit
             ${CMAKE_SOURCE_DIR}/../c++/third_party/hwlib/include
             ${CMAKE_SOURCE_DIR}/../c++/third_party/hwlib/include/soc_cv_av
@@ -43,8 +44,8 @@ target_include_directories(pp
 )
 
 target_include_directories(pp_impl
-    PRIVATE ${CMAKE_SOURCE_DIR}/../c++
-            ${CMAKE_SOURCE_DIR}/..
+    PRIVATE ${PP_HPS_DIR}
+            ${CMAKE_SOURCE_DIR}/../c++
             ${CMAKE_SOURCE_DIR}/../tidbit
             ${CMAKE_SOURCE_DIR}/../c++/third_party/hwlib/include
             ${CMAKE_SOURCE_DIR}/../c++/third_party/hwlib/include/soc_cv_av

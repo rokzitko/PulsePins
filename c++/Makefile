@@ -1,4 +1,6 @@
 NR = 35
+-include ../width.mk
+DATA_WIDTH ?= 32
 TARGETHOST ?= de10nano
 SCP_TARGET ?= $(TARGETHOST)
 TIDBIT_DIR ?= ../tidbit
@@ -48,6 +50,7 @@ endif
 
 CFLAGS   = $(OPTIMFLAGS) -fPIC
 CXXFLAGS = $(OPTIMFLAGS) -DTIDBITNR=${NR} \
+  -DPP_DATA_WIDTH=$(DATA_WIDTH) \
   -D$(ALT_DEVICE_FAMILY) \
   -DGIT_HASH=$(GIT_HASH) \
   -I$(TIDBIT_DIR) -I$(LUA_DIR) \
@@ -75,13 +78,15 @@ endif
 endif
 
 USE_PREGENERATED ?= 0
+# Native and staged builds have width.mk beside their generated header.
+HPS_DIR := $(if $(wildcard ../width.mk),..,../.build/$(DATA_WIDTH))
 
 ifeq ($(USE_PREGENERATED),1)
   HPSFILE := artifacts/hps_0.h
   CXXFLAGS += -Iartifacts/
 else
-  HPSFILE := ../hps_0.h
-  CXXFLAGS += -I..
+  HPSFILE := $(HPS_DIR)/hps_0.h
+  CXXFLAGS += -I$(HPS_DIR)
 endif
 
 # Main host-tools build. `pptool`, `ppscpi`, `ppwebgui`, and `pllcalc` are cross-compiled for the board, while
@@ -119,7 +124,7 @@ TARGETS = pptool ppscpi ppwebgui pllcalc
 
 # Multi-call command entry points created as symlinks to `pptool` on the target.
 SYMLINKS = pptest ppmstest ppdmatest ppfg ppreset pptrig ppdelay ppqout ppaux ppcounter ppts \
-           ppgpsdo pptemp ppfreq ppread ppplay ppvcd pphelloworld
+           ppgpsdo pptemp ppfreq ppread ppplay ppvcd pphelloworld ppinfo
 
 PPTOOL_OBJS = pptool.o pptool_streaming.o pptool_measurement.o
 
@@ -130,14 +135,14 @@ ASIO_DIR := third_party/asio
 ASIO_HEADER := $(ASIO_DIR)/include/asio.hpp
 
 $(ASIO_HEADER):
-	git submodule update --init --recursive $(ASIO_DIR)
+	git -C "$$(git rev-parse --show-toplevel)" submodule update --init --recursive c++/$(ASIO_DIR)
 
 ppscpi: ppscpi.o
 	$(CXX) $(LDFLAGS)   $< -o $@ $(FSLIB)
 
 PPWEBGUI_OBJS = ppwebgui_main.o ppwebgui_app.o ppwebgui_server.o ppwebgui_service.o ppwebgui_service_api.o ppwebgui_json.o ppwebgui_http.o ppwebgui_assets.o ppwebgui_config.o ppwebgui_bootstrap.o
 HOST_MAIN_SRCS = $(PPTOOL_OBJS:.o=.cc) ppscpi.cc $(PPWEBGUI_OBJS:.o=.cc) pllcalc.cc
-HOST_CHECK_DIR ?= .host-check
+HOST_CHECK_DIR ?= .host-check/$(DATA_WIDTH)
 HOST_MAIN_OBJS = $(addprefix $(HOST_CHECK_DIR)/,$(HOST_MAIN_SRCS:.cc=.o))
 
 ppwebgui: $(PPWEBGUI_OBJS)
@@ -147,6 +152,14 @@ pllcalc: pllcalc.o
 	$(CXX) $(LDFLAGS)   $< -o $@ $(FSLIB)
 
 HEADERS = $(wildcard *.hh) $(wildcard *.h) $(wildcard $(TIDBIT_DIR)/*.hh) $(wildcard $(TIDBIT_DIR)/*.h) $(HPSFILE)
+
+# Also rebuild on width switches in a standalone checkout (outside .build).
+WIDTH_STAMP = .host-check/width-$(DATA_WIDTH)
+$(WIDTH_STAMP):
+	mkdir -p .host-check
+	rm -f .host-check/width-*
+	touch $@
+$(PPTOOL_OBJS) $(PPWEBGUI_OBJS) ppscpi.o pllcalc.o unit_tests: $(WIDTH_STAMP)
 
 unit_tests: unit_tests.cc ppwebgui_http.cc ppwebgui_json.cc $(HEADERS) $(ASIO_HEADER)
 	g++ $(CXXFLAGS) $(LDFLAGS) unit_tests.cc -o $@
@@ -211,7 +224,7 @@ test: unit_tests
 	./unit_tests
 
 clean:
-	rm -rf $(TARGETS) unit_tests *.a *.o $(HOST_CHECK_DIR) *~
+	rm -rf $(TARGETS) unit_tests *.a *.o .host-check *~
 	$(MAKE) -C third_party clean
 
 # Copy the built executables to a live board and recreate the usual `pptool` symlink family.
@@ -235,10 +248,10 @@ copy_img: $(TARGETS)
 CPPDIR=c++/
 SOURCES=$(HEADERS) $(wildcard *.cc)
 MISCFILES=Makefile
-copy_sources: ../hps_0.h
+copy_sources: $(HPS_DIR)/hps_0.h $(HPS_DIR)/width.mk
 	ssh $(SCP_TARGET) mkdir -p $(CPPDIR)
 	scp $(SOURCES) $(MISCFILES) $(SCP_TARGET):$(CPPDIR)
-	scp ../hps_0.h $(SCP_TARGET):
+	scp $(HPS_DIR)/hps_0.h $(HPS_DIR)/width.mk $(SCP_TARGET):
 	$(MAKE) -C third_party/lua clean
 	ssh $(SCP_TARGET) "mkdir -p $(CPPDIR)/third_party"
 	scp -r third_party/lua-5.5.0 $(SCP_TARGET):$(CPPDIR)/third_party
@@ -251,16 +264,16 @@ copy_sources: ../hps_0.h
 	scp -r unit_tests_input/ $(SCP_TARGET):$(CPPDIR)
 
 # Stage the same source bundle into the image tree for image-based rebuild workflows.
-copy_sources_img: ../hps_0.h
+copy_sources_img: $(HPS_DIR)/hps_0.h $(HPS_DIR)/width.mk
 	$(IMAGE_SUDO) mkdir -p $(IMGROOT)/$(CPPDIR) $(IMGROOT)/$(CPPDIR)/third_party
 	$(IMAGE_SUDO) cp -v $(SOURCES) $(MISCFILES) $(IMGROOT)/$(CPPDIR)
-	$(IMAGE_SUDO) cp -v ../hps_0.h $(IMGROOT)
+	$(IMAGE_SUDO) cp -v $(HPS_DIR)/hps_0.h $(HPS_DIR)/width.mk $(IMGROOT)
 	$(MAKE) -C third_party/lua clean
 	$(IMAGE_SUDO) cp -r third_party/lua-5.5.0 $(IMGROOT)/$(CPPDIR)/third_party
 	$(IMAGE_SUDO) ln -sfn lua-5.5.0 $(IMGROOT)/$(CPPDIR)/third_party/lua
-	$(IMAGE_SUDO) cp -r third_party/asio $(IMGROOT)/$(CPPDIR)/third_party
+	$(IMAGE_SUDO) cp -r third_party/asio/. $(IMGROOT)/$(CPPDIR)/third_party/asio
 	$(IMAGE_SUDO) cp third_party/httplib.h $(IMGROOT)/$(CPPDIR)/third_party
 	$(IMAGE_SUDO) mkdir -p $(IMGROOT)/$(CPPDIR)/third_party/hwlib
-	$(IMAGE_SUDO) cp -r third_party/hwlib/include $(IMGROOT)/$(CPPDIR)/third_party/hwlib
+	$(IMAGE_SUDO) cp -rf third_party/hwlib/include $(IMGROOT)/$(CPPDIR)/third_party/hwlib
 	$(IMAGE_SUDO) cp -r include/ $(IMGROOT)/$(CPPDIR)
 	$(IMAGE_SUDO) cp -r unit_tests_input/ $(IMGROOT)/$(CPPDIR)

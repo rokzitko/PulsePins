@@ -6,12 +6,16 @@ module tb_counter_channels;
   always #1 clk = ~clk;
   initial begin #0.19; forever #1.7 d_clk = ~d_clk; end
   logic reset = 1, d_valid = 0;
-  logic [31:0] d = 0;
+`ifndef PP_DATA_WIDTH
+`define PP_DATA_WIDTH 32
+`endif
+  localparam int W = `PP_DATA_WIDTH;
+  logic [W-1:0] d = 0;
   logic [3:0] avs_s0_address = 0;
   logic avs_s0_read = 0, avs_s0_write = 0;
   logic [31:0] avs_s0_writedata = 0;
   wire [31:0] avs_s0_readdata;
-  counter_if dut(.clk, .reset, .d, .d_valid, .d_clk, .avs_s0_address,
+  counter_if #(.width_data(W)) dut(.clk, .reset, .d, .d_valid, .d_clk, .avs_s0_address,
     .avs_s0_read, .avs_s0_write, .avs_s0_readdata, .avs_s0_writedata);
   bit a [0:63], b [0:63], c [0:63];
   int sel_a, sel_b, sel_c, highs, lag_matches, run_length, sum2_l, sum2_h;
@@ -44,7 +48,7 @@ module tb_counter_channels;
     repeat (8) @(negedge clk); reset = 0;
     repeat (20) @(negedge d_clk);
     for (int phase = 0; phase < 2; phase++) begin
-      sel_a = phase ? 31 : 2; sel_b = phase ? 0 : 9; sel_c = phase ? 17 : 23;
+      sel_a = phase ? W-1 : 2; sel_b = phase ? 0 : W-2; sel_c = phase ? W-3 : W-1;
       write_reg(4, sel_a); write_reg(5, sel_b); write_reg(6, sel_c);
       repeat (20) @(negedge d_clk);
       // Reset while the selected inputs are actively being sampled, keeping
@@ -71,7 +75,7 @@ module tb_counter_channels;
           run_length = 0;
         end
         run_length++;
-        @(negedge d_clk); d = $urandom;
+        @(negedge d_clk); d = W'({$urandom, $urandom});
         d[sel_a] = a[n]; d[sel_b] = b[n]; d[sel_c] = c[n]; d_valid = 1;
       end
       if (a[63]) sum2_h += run_length*run_length; else sum2_l += run_length*run_length;

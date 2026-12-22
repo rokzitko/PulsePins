@@ -5,16 +5,18 @@
 module tb_pre_reference;
   logic clk = 0, reset = 1;
   always #0.5 clk = ~clk;
-  logic [95:0] din = 0;
+  typedef logic [WIDTH_TOTAL-1:0] record_t;
+  typedef logic [WIDTH_DATA-1:0] sample_t;
+  record_t din = 0;
   logic din_valid = 0, dout_ready = 0;
   wire din_ready, dout_valid;
-  wire [95:0] dout;
+  wire [WIDTH_TOTAL-1:0] dout;
   preprocessor dut(.clk, .reset, .din, .din_valid, .din_ready, .dout, .dout_valid, .dout_ready);
-  wire [95:0] cov_din = din;
+  wire [WIDTH_TOTAL-1:0] cov_din = din;
   wire cov_valid = din_valid, cov_ready = din_ready, cov_output = dout_valid;
   wire cov_output_ready = dout_ready, cov_active = dut.active, cov_infinite = dut.infinite;
   `include "scenarios.svh"
-  logic [95:0] memory_ref [0:7], expected [0:16383];
+  record_t memory_ref [0:7], expected [0:16383];
   int sent = 0, received = 0, stalls = 0, stores = 0, replays = 0, passes = 0, discards = 0;
   bit consume = 0, randomized = 1;
   always @(negedge clk) dout_ready = consume && (!randomized || $urandom_range(0, 3) != 0);
@@ -26,33 +28,34 @@ module tb_pre_reference;
       received++;
     end
   end
-  task automatic append(input logic [95:0] word);
+  task automatic append(input record_t word);
     assert(sent < 16384) else $fatal(1, "reference capacity exceeded");
     expected[sent] = word; sent++;
   endtask
-  task automatic send(input logic [31:0] ctrl, count, data);
-    @(negedge clk); din = {ctrl, count, data}; din_valid = 1;
+  task automatic send(input record_t word);
+    @(negedge clk); din = word; din_valid = 1;
     do @(posedge clk); while (!din_ready);
     @(negedge clk); din_valid = 0;
   endtask
   task automatic store_word(input int position);
-    logic [95:0] word;
-    word = {32'((1 << BIT_NOPASS) | (1 << BIT_STORE) | (position << BIT_POSITIONS_LO)), $urandom(), $urandom()};
+    record_t word;
+    word = {32'((1 << BIT_NOPASS) | (1 << BIT_STORE) | (position << BIT_POSITIONS_LO)),
+            $urandom(), sample_t'({$urandom(), $urandom()})};
     memory_ref[position] = word;
-    send(word[95:64], word[63:32], word[31:0]); stores++;
+    send(word); stores++;
   endtask
   task automatic replay_words(input int length, repetitions);
     for (int r = 0; r < repetitions; r++)
       for (int n = 0; n < length; n++) append(memory_ref[n]);
-    send((1 << BIT_NOPASS) | (1 << BIT_REPLAY), repetitions, length); replays++;
+    send({32'((1 << BIT_NOPASS) | (1 << BIT_REPLAY)), repetitions, sample_t'(length)}); replays++;
   endtask
   int consecutive_words = 0;
   task automatic check_replay_timing(input int length, repetitions);
-    logic [95:0] marker;
+    record_t marker;
     replay_words(length, repetitions);
     // Keep a pass word waiting from the cycle immediately after the command.
     // The scoreboard checks the data, including each wrap back to slot zero.
-    marker = {32'b0, 32'd1, length};
+    marker = {32'b0, 32'd1, sample_t'(length)};
     append(marker);
     din = marker; din_valid = 1;
     repeat (length * repetitions) begin
@@ -64,7 +67,7 @@ module tb_pre_reference;
     assert(din_ready && dout_valid) else $fatal(1, "bubble after replay");
     @(negedge clk); din_valid = 0;
   endtask
-  logic [95:0] word;
+  record_t word;
   int before_reset, length;
   integer fh;
   initial begin
@@ -79,10 +82,10 @@ module tb_pre_reference;
       case (n % 4)
         0: store_word($urandom_range(0, 7));
         1: begin
-          word = {32'b0, $urandom(), $urandom()}; append(word);
-          send(word[95:64], word[63:32], word[31:0]); passes++;
+          word = {32'b0, $urandom(), sample_t'({$urandom(), $urandom()})}; append(word);
+          send(word); passes++;
         end
-        2: begin send(1 << BIT_NOPASS, $urandom, $urandom); discards++; end
+        2: begin send({32'd1 << BIT_NOPASS, $urandom, sample_t'($urandom)}); discards++; end
         3: replay_words($urandom_range(1, 8), $urandom_range(1, 4));
       endcase
     end
@@ -94,15 +97,15 @@ module tb_pre_reference;
       consume = 0;
       before_reset = received;
       for (int n = 0; n < 16; n++) append(memory_ref[n % 8]);
-      send((1 << BIT_NOPASS) | (1 << BIT_REPLAY), infinite ? 0 : 100, 8);
+      send({32'((1 << BIT_NOPASS) | (1 << BIT_REPLAY)), infinite ? 32'd0 : 32'd100, sample_t'(8)});
       randomized = 0; consume = 1;
       wait(received >= before_reset + 5);
       consume = 0;
       @(negedge clk); reset = 1; sent = 0; received = 0;
       repeat (4) @(negedge clk); reset = 0;
-      word = {32'b0, 32'd1, 32'hfeed0000 | 32'(infinite)};
+      word = {32'b0, 32'd1, sample_t'(32'hfeed0000 | 32'(infinite))};
       append(word); consume = 1;
-      send(word[95:64], word[63:32], word[31:0]);
+      send(word);
       wait(received == 1);
       repeat (8) @(negedge clk);
       assert(!dout_valid) else $fatal(1, "stale replay survived reset");

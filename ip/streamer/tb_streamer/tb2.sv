@@ -68,10 +68,10 @@ initial begin
   input_data <= 32'b0;
   input_valid <= 0;
   #10
-  input_data <= { 32'b0011, 32'b0, 32'b00000001_00000001 }; // trigger: 'b11 (trigger, final), mask, pattern
+  input_data <= { 32'b0011, 32'b0, WIDTH_DATA'(16'h0101) }; // trigger: 'b11 (trigger, final), mask, pattern
   input_valid <= 1;
   #1
-  input_data <= { 32'h4, 32'h1, 32'hffffffff }; // final
+  input_data <= { 32'h4, 32'h1, {WIDTH_DATA{1'b1}} }; // final
   input_valid <= 1;
   #1
   input_valid <= 0;
@@ -86,7 +86,7 @@ initial begin
   wait(trigger_activated === 1'b1);
   wait(done === 1'b1);
   repeat (4) @(negedge clk);
-  assert(qout === 32'hffffffff && !buffer_error) else $fatal(1, "incorrect trigger-only completion");
+  assert(qout === '1 && !buffer_error) else $fatal(1, "incorrect trigger-only completion");
   checker_done = 1;
 end
 
@@ -102,7 +102,9 @@ initial begin
   $display("SUCCESS");
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
+`ifndef IVERILOG
   $set_coverage_db_name("run_st_2.ucdb");
+`endif
   $finish;
 end
 

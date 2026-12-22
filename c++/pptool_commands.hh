@@ -9,6 +9,7 @@
 #include "parser.hh"
 #include "verbosity.hh"
 
+int ppinfo(int argc, char *argv[]);
 int pptool(FPGA &fpga, const InputParser &input, const Verbosity &v);
 int pptest(FPGA &fpga, const InputParser &input, const Verbosity &v);
 int ppmstest(FPGA &fpga, const InputParser &input, const Verbosity &v);

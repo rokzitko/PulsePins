@@ -10,7 +10,9 @@ executables, not by ``pptool`` symlinks. Those are ``ppscpi``, ``ppwebgui``, and
 
 The `main()` function and command dispatch table live in [`c++/pptool.cc`]({{ source_file("c++/pptool.cc") }}).
 
-At startup it performs the shared target-board startup sequence:
+For a read-only check of the running FPGA width, ABI and clocks, use [ppinfo](ppinfo.md). It runs before shared startup, so it leaves triggers, clocks and the frequency meter untouched.
+
+The other commands use this shared target-board startup sequence:
 
 1. build a `HostRuntime` from [`c++/host_runtime.hh`]({{ source_file("c++/host_runtime.hh") }})
 2. parse command-line options, lock memory, and enable real-time scheduling
@@ -22,7 +24,7 @@ This means `pptool`, `ppfg`, `ppcounter`, `ppdelay`, and several other command n
 
 The clock-selection and PLL choices consumed during startup are resolved by [`c++/options.hh`]({{ source_file("c++/options.hh") }}), applied by [`c++/startup.hh`]({{ source_file("c++/startup.hh") }}), and packaged together by [`c++/host_runtime.hh`]({{ source_file("c++/host_runtime.hh") }}), which keeps startup behavior aligned across the main executables.
 
-Run `pptool` without options to check the release, FPGA ABI and `freq_meter:` measurements. With the internal source selected, the 2026.12 image starts at 125 MHz (8 ns). For sequences timed in 10 ns steps, [switch both clocks to 100 MHz](ppreset.md#runtime-clock-settings).
+Run `pptool` without options to check the release, FPGA ABI, data width and `freq_meter:` measurements. With the internal source selected, the 2026.12 image starts at 125 MHz (8 ns). For sequences timed in 10 ns steps, [switch both clocks to 100 MHz](ppreset.md#runtime-clock-settings).
 
 Use `-reset_FPGA` or set `PP_RESET_FPGA` when a process-startup FPGA S2F reset is required. `ppreset` always performs that reset. Explicit clock-source selection can also reset the PLLs, so check the measurements again after switching sources.
 
@@ -51,6 +53,7 @@ The command catalog itself is declared in [`c++/pptool_commands.hh`]({{ source_f
 
 Broadly, the commands fall into these groups:
 
+* read-only board information - `ppinfo`
 * streaming/output generation - `ppfg`, `ppdelay`, `ppplay`, `ppvcd`, `pptest`, `ppdmatest`, `ppmstest`
 * trigger/output debugging - `pptrig`, `ppqout`, `ppaux`, `ppreset`
 * measurement/readback - `ppread`, `ppcounter`, `ppts`, `ppfreq`, `pptemp`, `ppgpsdo`

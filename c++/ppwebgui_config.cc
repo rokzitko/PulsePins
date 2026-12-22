@@ -34,7 +34,7 @@ PortState parse_port_from_input(const InputParser &input,
                                 const char *force_name) {
   PortState state;
   state.invert = input.exists(invert_name) ? parse_value(input, invert_name, "0") : 0;
-  state.mask = input.exists(mask_name) ? parse_value(input, mask_name, "0xffffffff") : 0xffffffffU;
+  state.mask = input.exists(mask_name) ? parse_value(input, mask_name, "0") : DATA_MASK;
   state.force_enabled = input.exists(force_name);
   state.force_value = state.force_enabled ? parse_value(input, force_name, "0") : 0;
   return state;

@@ -3,28 +3,21 @@
 
 `default_nettype none // turn off implicit data types
 
-module swap_endianness_96
+module swap_endianness_words #(parameter int WIDTH = 96)
 (
-  input wire [95:0] in,
-  output wire [95:0] out
+  input wire [WIDTH-1:0] in,
+  output wire [WIDTH-1:0] out
 );
 
-assign out = {
- {in[71:64]},
- {in[79:72]},
- {in[87:80]},
- {in[95:88]},
-
- {in[39:32]},
- {in[47:40]},
- {in[55:48]},
- {in[63:56]},
-
- {in[07:00]},
- {in[15:08]},
- {in[23:16]},
- {in[31:24]}
-};
+// Reverse bytes within each Avalon word; keep control, count and data in order.
+genvar i, b;
+generate
+  for (i = 0; i < WIDTH/32; i = i+1) begin : gen_word
+    for (b = 0; b < 4; b = b+1) begin : gen_byte
+      assign out[32*i+8*b +: 8] = in[32*i+8*(3-b) +: 8];
+    end
+  end
+endgenerate
 
 endmodule
 

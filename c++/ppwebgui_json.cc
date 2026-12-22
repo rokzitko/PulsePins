@@ -12,6 +12,14 @@
 
 namespace {
 
+std::string sample_json(value_t value) {
+  if constexpr (WIDTH_DATA <= 32)
+    return std::to_string(value);
+  std::ostringstream text;
+  text << "\"0x" << std::hex << value << '"';
+  return text.str();
+}
+
 std::string bits8(const uint8_t value) {
   return std::bitset<8>(value).to_string();
 }
@@ -111,6 +119,9 @@ std::string status_to_json(const StatusSnapshot &status) {
   std::ostringstream out;
   out << '{';
   out << "\"seqno\":" << status.seqno << ',';
+  out << "\"data_width\":" << WIDTH_DATA << ',';
+  out << "\"external_trigger_width\":" << WIDTH_EXT_TRIGGER << ',';
+  out << "\"has_aux\":" << (HAS_AUX ? "true" : "false") << ',';
   out << "\"poll_ms\":" << status.poll_ms << ',';
   out << "\"aux\":{";
   out << "\"raw\":" << static_cast<unsigned>(status.aux_raw) << ',';
@@ -155,28 +166,28 @@ std::string status_to_json(const StatusSnapshot &status) {
   out << "\"armed\":" << (streamer_armed(status.streamer.status_raw) ? "true" : "false") << "}},";
   out << "\"streamer\":{";
   out << "\"status_raw\":" << status.streamer.status_raw << ',';
-  out << "\"qout\":" << status.streamer.qout << ',';
-  out << "\"qout_streamer\":" << status.streamer.qout_streamer << ',';
+  out << "\"qout\":" << sample_json(status.streamer.qout) << ',';
+  out << "\"qout_streamer\":" << sample_json(status.streamer.qout_streamer) << ',';
   out << "\"override\":{";
   out << "\"enabled\":" << (status.streamer.override_state.enabled ? "true" : "false") << ',';
-  out << "\"value\":" << status.streamer.override_state.value << "}},";
+  out << "\"value\":" << sample_json(status.streamer.override_state.value) << "}},";
   out << "\"combiner\":{";
   out << "\"mode\":\"" << status.combiner_mode << "\",";
   out << "\"output\":{";
-  out << "\"invert\":" << status.output.invert << ',';
-  out << "\"mask\":" << status.output.mask << ',';
+  out << "\"invert\":" << sample_json(status.output.invert) << ',';
+  out << "\"mask\":" << sample_json(status.output.mask) << ',';
   out << "\"force_enabled\":" << (status.output.force_enabled ? "true" : "false") << ',';
-  out << "\"force_value\":" << status.output.force_value << "},";
+  out << "\"force_value\":" << sample_json(status.output.force_value) << "},";
   out << "\"inputs\":[";
   for (size_t i = 0; i < status.inputs.size(); ++i) {
     const auto &input = status.inputs[i];
     if (i) out << ',';
     out << '{';
     out << "\"index\":" << (i + 1) << ',';
-    out << "\"invert\":" << input.invert << ',';
-    out << "\"mask\":" << input.mask << ',';
+    out << "\"invert\":" << sample_json(input.invert) << ',';
+    out << "\"mask\":" << sample_json(input.mask) << ',';
     out << "\"force_enabled\":" << (input.force_enabled ? "true" : "false") << ',';
-    out << "\"force_value\":" << input.force_value;
+    out << "\"force_value\":" << sample_json(input.force_value);
     out << '}';
   }
   out << "]},";

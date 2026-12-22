@@ -4,6 +4,8 @@ PulsePins is an open-hardware FPGA pulse sequencer for laboratory timing and dig
 
 [Download 2026.12 and read the release notes](https://github.com/rokzitko/PulsePins/releases/tag/2026.12) · [Quick start](quick_start.md) · [Source code](https://github.com/rokzitko/PulsePins)
 
+For a source build, [choose 32 or 48 outputs](build.md#selecting-the-data-width). Check the [48-bit pin map](de10_nano_reference.md#48-bit-output-map) before connecting equipment: the extra outputs use the AUX pins, four debug pins and external trigger inputs 4–7.
+
 ## What changed in 2026.12
 
 The core and internal streamer now run together at **125 MHz** by default. The same FPGA image supports two validated internal clock settings:

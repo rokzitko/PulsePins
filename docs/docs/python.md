@@ -103,6 +103,10 @@ Path("timeline.vcd").write_text(timeline.to_vcd(timescale="1ns", ticks_per_cycle
 
 ## Board-native bindings
 
+The `pp` module exposes `WIDTH_DATA`, `DATA_MASK`, `WORDS_TOTAL`, `BYTES_TOTAL`, `HAS_AUX`, `WIDTH_EXT_TRIGGER` and the FPGA ABI in `version`. Python integers preserve every sample bit. For example, `pp.el(5, 1 << (pp.WIDTH_DATA - 1))` drives the highest data bit for five cycles.
+
+`Timeline` defaults to the native binding's width when available, otherwise 32. For a workstation controlling a 48-bit board, pass `width=48` to `Timeline`, `client.timeline(...)`, or the CSV/draft import method. Channel indexes run from 0 to `width - 1`. SCPI uses the board's [text parser](sequence_format.md#numeric-literals).
+
 PulsePins uses [nanobind](https://nanobind.readthedocs.io/en/latest/) to provide Python bindings for the underlying C++ interface.
 
 The board-native `pp` / `pp_impl` bindings are intended for trusted board-local code. Accounts that can run these bindings should be treated as privileged/root-equivalent: the low-level hardware bindings expose `/dev/mem`-backed MMIO access, and the DMA helpers accept raw physical addresses/descriptors. Use the workstation `pulsepins` SCPI client with a controlled `ppscpi` service for non-root, remote, or less-trusted workflows.

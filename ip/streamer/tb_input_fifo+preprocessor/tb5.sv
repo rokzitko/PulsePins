@@ -110,21 +110,21 @@ task automatic producer;
 integer i, j, nr;
 logic [WIDTH_TOTAL-1:0] word;
 begin
-  send({ STORE0, 32'd10, 32'd1 });
-  send({ STORE1, 32'd10, 32'd2 });
-  send({ STORE2, 32'd10, 32'd3 });
-  send({ STORE3, 32'd10, 32'd4 });
+  send({ STORE0, 32'd10, WIDTH_DATA'(1) });
+  send({ STORE1, 32'd10, WIDTH_DATA'(2) });
+  send({ STORE2, 32'd10, WIDTH_DATA'(3) });
+  send({ STORE3, 32'd10, WIDTH_DATA'(4) });
   for (i = 0; i < 8; i++) begin
-    expect_word({ STORE0, 32'd10, 32'd1 });
-    expect_word({ STORE1, 32'd10, 32'd2 });
-    expect_word({ STORE2, 32'd10, 32'd3 });
-    expect_word({ STORE3, 32'd10, 32'd4 });
+    expect_word({ STORE0, 32'd10, WIDTH_DATA'(1) });
+    expect_word({ STORE1, 32'd10, WIDTH_DATA'(2) });
+    expect_word({ STORE2, 32'd10, WIDTH_DATA'(3) });
+    expect_word({ STORE3, 32'd10, WIDTH_DATA'(4) });
   end
-  send({ REPLAY, 32'd8, 32'd4 });
+  send({ REPLAY, 32'd8, WIDTH_DATA'(4) });
 
   // Fill ingress while replay is stalled to guarantee upstream backpressure.
   for (i = 0; i < 40; i++) begin
-    word = { PASS, 32'd1, 32'(i) };
+    word = { PASS, 32'd1, WIDTH_DATA'(i) };
     expect_word(word);
     send(word);
   end
@@ -133,7 +133,7 @@ begin
   for (i = 0; i < loops; i = i + 1) begin
     nr = $urandom_range(0, 100);
     for (j = 0; j < nr; j++) begin
-      word = { PASS, 32'd1, $urandom() };
+      word = { PASS, 32'd1, WIDTH_DATA'({$urandom(), $urandom()}) };
       expect_word(word);
       send(word);
     end
@@ -188,14 +188,16 @@ initial begin
   $display("SUCCESS: checked %0d words, %0d blocked cycles", received_count, blocked_cycles);
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
+`ifndef IVERILOG
   $set_coverage_db_name("run_input_pre_5.ucdb");
+`endif
   $finish;
 end
 
 initial #100000 $fatal(1, "timeout: received=%0d expected=%0d producer=%b reader=%b",
   received_count, expected_count, producer_done, reader_done);
 
-wire [95:0] cov_din = dut.proc.din;
+wire [WIDTH_TOTAL-1:0] cov_din = dut.proc.din;
 wire cov_valid = dut.proc.din_valid, cov_ready = dut.proc.din_ready, cov_output = dut.proc.dout_valid;
 wire cov_output_ready = dut.proc.dout_ready, cov_active = dut.proc.active, cov_infinite = dut.proc.infinite;
 `include "../tb_preprocessor/scenarios.svh"

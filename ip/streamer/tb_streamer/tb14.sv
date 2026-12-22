@@ -1,4 +1,4 @@
-// Decoder reference regression: all operations, shifts at 0/31/32, zero-length
+// Decoder reference regression: all operations, shifts through W+1, zero-length
 // runs, back-to-back samples, PRNG/relative-operation composition, randomized stalls,
 // reset/reload in flight.
 `timescale 1ns/1ps
@@ -7,10 +7,12 @@ module tb_decoder_reference;
   logic clk = 0, reset = 1, reload_initial = 0;
   always #0.5 clk = ~clk;
   logic in_valid = 0, out_almost_full = 0;
-  logic [31:0] in_data = 0, in_control = 0, in_counter = 0;
-  logic [31:0] initial_data = 32'h12345678;
+  localparam logic [WIDTH_DATA-1:0] ENDS = (WIDTH_DATA'(1) << (WIDTH_DATA-1)) | 1;
+  logic [31:0] in_control = 0, in_counter = 0;
+  logic [WIDTH_DATA-1:0] in_data = 0, initial_data = ENDS;
   wire in_rdreq, out_wrreq;
-  wire [31:0] out_data, out_control;
+  wire [WIDTH_DATA-1:0] out_data;
+  wire [31:0] out_control;
   rl_decoder dut(.clk, .reset, .reload_initial, .in_valid, .in_data, .in_control,
     .in_counter, .in_opmode(in_control[7:4]), .in_rdreq, .out_almost_full,
     .out_data, .out_control, .out_wrreq, .initial_data);
@@ -42,7 +44,7 @@ module tb_decoder_reference;
       end
     end
   end
-  task automatic send(input logic [31:0] ctrl, count, data);
+  task automatic send(input logic [31:0] ctrl, count, input logic [WIDTH_DATA-1:0] data);
     reference_run(ctrl, count, data);
     @(negedge clk); in_control = ctrl; in_counter = count; in_data = data; in_valid = 1;
     do @(posedge clk); while (!in_rdreq);
@@ -64,7 +66,7 @@ module tb_decoder_reference;
       in_counter = 1;
       in_control = (n % 11) << BIT_MODE_LO;
       in_control[BIT_PRNG] = (n % 7 < 2);
-      in_data = n % 11 >= 9 ? n % 34 : (32'h80000001 ^ n);
+      in_data = n % 11 >= 9 ? n % (WIDTH_DATA+2) : (ENDS ^ n);
       reference_run(in_control, in_counter, in_data);
       @(posedge clk);
       assert(in_rdreq) else $fatal(1, "input bubble at single-sample run %0d", n);
@@ -79,7 +81,8 @@ module tb_decoder_reference;
     assert(out_wrreq && received == BURST_LENGTH) else $fatal(1, "missing final burst sample");
     consecutive_samples++;
   endtask
-  logic [31:0] ctrl, data;
+  logic [31:0] ctrl;
+  logic [WIDTH_DATA-1:0] data;
   int count, old_received;
   integer fh;
   initial begin
@@ -88,16 +91,16 @@ module tb_decoder_reference;
     repeat (5) @(negedge clk); reset = 0;
     single_sample_burst();
     random_stalls = 1;
-    for (int op = 0; op <= 10; op++) send(op << 4, 3, 32'h80000001);
-    for (int shift = 0; shift <= 32; shift++) begin
-      send(0, 1, 32'h80000001); send(9 << 4, 1, shift);
-      send(0, 1, 32'h80000001); send(10 << 4, 1, shift);
+    for (int op = 0; op <= 10; op++) send(op << 4, 3, ENDS);
+    for (int shift = 0; shift <= WIDTH_DATA+1; shift++) begin
+      send(0, 1, ENDS); send(9 << 4, 1, shift);
+      send(0, 1, ENDS); send(10 << 4, 1, shift);
     end
     for (int n = 0; n < 400; n++) begin
       ctrl = $urandom_range(0, 10) << 4;
       if (n % 11 == 0) ctrl[BIT_PRNG] = 1;
-      count = $urandom_range(0, 5); data = $urandom;
-      if (ctrl[7:4] >= 9) data = $urandom_range(0, 33);
+      count = $urandom_range(0, 5); data = {$urandom, $urandom};
+      if (ctrl[7:4] >= 9) data = $urandom_range(0, WIDTH_DATA+1);
       send(ctrl, count, data);
     end
     drain();

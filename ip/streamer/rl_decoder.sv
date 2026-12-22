@@ -103,13 +103,22 @@ module rl_decoder
   // Apply the operation on the first emission rather than on load. The output
   // register already holds the correct base, including the last PRNG sample.
   wire [WIDTH_DATA-1:0] prev_value = out_data;
-  // Two 4:1 LUTs and a final 16-position select. A zero pass bit makes
-  // that bit a constant, including for PRNG, load and overshift words.
-  wire [2*WIDTH_DATA-1:0] doubled = {prev_value, prev_value};
-  (* keep *) wire [WIDTH_DATA-1:0] fine = doubled[rotation[1:0] +: WIDTH_DATA];
-  wire [2*WIDTH_DATA-1:0] fine_twice = {fine, fine};
-  (* keep *) wire [WIDTH_DATA-1:0] coarse = fine_twice[{rotation[3:2], 2'b00} +: WIDTH_DATA];
-  wire [WIDTH_DATA-1:0] routed = rotation[4] ? {coarse[15:0], coarse[31:16]} : coarse;
+  // Rotate modulo a power of two in 4:1 steps. The logical-width pass
+  // mask above suppresses wrapped bits, including shifts by 24 or 48.
+  localparam int PAD = 1 << SHIFT_BITS;
+  localparam int LEVELS = (SHIFT_BITS+1)/2;
+  wire [2*LEVELS-1:0] distance = (2*LEVELS)'(rotation);
+  wire [PAD-1:0] stage [0:LEVELS];
+  assign stage[0] = PAD'(prev_value);
+  genvar level;
+  generate
+    for (level = 0; level < LEVELS; level = level+1) begin : gen_rotate
+      wire [2*PAD-1:0] doubled = {stage[level], stage[level]};
+      (* keep *) wire [PAD-1:0] rotated = doubled[(distance[2*level +: 2] * (1 << (2*level))) +: PAD];
+      assign stage[level+1] = rotated;
+    end
+  endgenerate
+  wire [WIDTH_DATA-1:0] routed = stage[LEVELS][WIDTH_DATA-1:0];
   wire [WIDTH_DATA-1:0] bias = curr_is_prng ? rnd[WIDTH_DATA-1:0] : map_zero;
   wire [WIDTH_DATA-1:0] curr_value = bias ^ (routed & pass_mask);
 

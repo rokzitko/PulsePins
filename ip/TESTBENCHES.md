@@ -10,13 +10,15 @@ On Ubuntu 24.04, install Icarus Verilog and run the tests from the repository ro
 sudo apt-get update
 sudo apt-get install -y iverilog
 make -C ip test-icarus
+make -C ip DATA_WIDTH=48 test-icarus
 ```
 
-This target runs all counter testbenches, the timestamp-core testbench, and the
-`misc/tb_activity_monitor`, `misc/tb_pulse_gen`, `misc/tb_rand_signal_gen`,
-`misc/tb_sig_mux`, and `misc/tb_tik` testbenches using `iverilog` and `vvp`.
-The test directories are listed explicitly in `ip/Makefile`; add new Icarus
-testbenches to `ICARUS_TESTDIRS` to include them.
+This target runs the vendor-independent benches listed in `ip/Makefile`,
+including the decoder, preprocessor, combiners, counters and CRC. `DATA_WIDTH`
+defaults to 32. From the repository root, `make width-check` runs the
+width-dependent RTL and host checks at 16, 24, 32, 48 and 64 bits.
+`make width-check-ip` adds FIFO, trigger, streamer and readback tests using the
+[Quartus simulation libraries](testbench/README.md).
 
 GitHub Actions runs the same command in the **Icarus testbenches** job on
 `ubuntu-24.04` workers for pull requests and pushes to `main`.

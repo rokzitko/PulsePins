@@ -57,7 +57,7 @@ The file does not specify a clock. In PulsePins 2026.12, `d 125 0x1` lasts 1 µs
 | `sl C V` | `q << V` | normal logical left shift |
 | `sr C V` | `q >> V` | normal logical right shift |
 
-The operations use the current build's unsigned `value_t` width. `s` and `o` have the same effective bitwise operation but remain distinct encoded modes, as do `x` and `xr`.
+The operations use the build's logical `DATA_WIDTH`. Results wrap at that width, and logical shifts by `DATA_WIDTH` or more yield zero. `s` and `o` have the same effective bitwise operation but remain distinct encoded modes, as do `x` and `xr`.
 
 ### Store and replay
 
@@ -89,7 +89,7 @@ An explicit `final V` is a BITLOAD terminator and must be the last sequence elem
 
 ## Numeric literals
 
-All numeric fields are unsigned. In the current main build, regular counts, replay repetitions, values, replay lengths, and the initially parsed store slot are 32-bit values. Trigger patterns and masks are 8-bit values. Additional semantic checks then restrict store slots to `0..7` and replay lengths to `0..8`.
+All numeric fields are unsigned. Regular counts and replay repetitions are 32 bits. Values and operands must fit the [configured sample width](build.md#selecting-the-data-width). Trigger patterns and masks are eight bits, including on the 48-bit board with four external trigger inputs. Store slots are limited to `0..7` and replay lengths to `0..8`.
 
 The ordinary accepted forms are:
 
@@ -120,7 +120,7 @@ Base letters and the `s` marker are case-insensitive. These forms are integer-li
 * In this parser, unbased unsized `'1` converts to integer 1 rather than expanding to all ones at the destination width.
 * Floating-point values, units, arithmetic expressions, and a sign attached to a SystemVerilog literal are not accepted.
 
-After all literal-width handling, the result must fit the field's C++ type. For the current build this means at most `0xffffffff` for 32-bit count/value fields and `0xff` for trigger pattern/mask fields.
+After literal-width handling, the maximum is `0xffffffff` for counts, `0xff` for trigger patterns and masks, and `2^DATA_WIDTH - 1` for samples. For example, on a 48-bit board `d 1 0x800000000000` sets only bit 47, and `d 1 0x1000000000000` is rejected.
 
 ## Zero-count distinctions
 
@@ -238,6 +238,8 @@ The same parser grammar is used when sequence text is carried through other inte
 These restrictions do not define alternate record spellings. The SCPI implementation is in [`c++/ppscpi.cc`]({{ source_file("c++/ppscpi.cc") }}) and [`c++/scpi_server.hh`]({{ source_file("c++/scpi_server.hh") }}); the web limits and final policy are in [`c++/ppwebgui_http.cc`]({{ source_file("c++/ppwebgui_http.cc") }}) and [`c++/ppwebgui_service.cc`]({{ source_file("c++/ppwebgui_service.cc") }}).
 
 ## Representation fidelity
+
+The `.ppbin` (PPBF) header records the logical data width. Each record stores the control and count in four bytes each, then exactly `DATA_WIDTH/8` bytes of value, all little-endian. There is no FIFO padding or high-word-first ordering in this file. A 48-bit record takes 14 bytes. Use text to exchange representable sequences between builds.
 
 | Representation | Fidelity and role |
 | -------------- | ----------------- |

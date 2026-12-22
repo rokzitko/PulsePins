@@ -35,7 +35,7 @@ wire [WIDTH_DATA-1:0] initial_value = 0;
 
 reg trigger_enable;
 reg trigger_force;
-wire [31:0] qout;
+wire [WIDTH_DATA-1:0] qout;
 wire valid;
 bit occupancy_checked = 0, final_checked = 0;
 
@@ -61,7 +61,7 @@ initial begin
   input_data <= 32'b0;
   input_valid <= 0;
   #10
-  input_data <= { 32'h4, 32'h1, 32'hffffffff }; // final
+  input_data <= { 32'h4, 32'h1, {WIDTH_DATA{1'b1}} }; // final
   input_valid <= 1;
   #1
   input_data <= 0;
@@ -81,8 +81,8 @@ initial begin
   trigger_force <= 1;
   #1;
   #1;
-  #1step;
-  assert(qout == 32'hffffffff) else $fatal;
+  #1ps;
+  assert(qout == '1) else $fatal;
   final_checked = 1;
 end
 
@@ -115,7 +115,9 @@ initial begin
   $display("SUCCESS");
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
+`ifndef IVERILOG
   $set_coverage_db_name("run_st_4.ucdb");
+`endif
   $finish;
 end
 

@@ -70,31 +70,21 @@ public:
   void write_element(const int i, const el &e) {
     if (i < 0)
       throw std::out_of_range("DMA buffer element index must be non-negative");
-    size_t pos = (BYTES_TOTAL/4)*i; // in units of words (32-bits, 4-bytes); BYTES_TOTAL is the total size of an element in bytes
-    if (4*pos + BYTES_TOTAL <= max_size) { // still fits in buffer
-      auto py = sdram.get_ptr(pos*4);
-      *(control_t*)py = e.control();
-      pos++;
-      auto pc = sdram.get_ptr(pos*4);
-      *(count_t*)pc = e.count();
-      pos++;
-      auto pv = sdram.get_ptr(pos*4);
-      *(value_t*)pv = e.value();
-      pos++;
-    } else {
+    if (size_t(i) >= max_size/BYTES_TOTAL)
       throw std::runtime_error("Out of bounds.");
-    }
+    auto *dest = static_cast<volatile bus_t *>(sdram.get_ptr(size_t(i)*BYTES_TOTAL));
+    for (auto word : Sample::pack(e.control(), e.count(), e.value()))
+      *dest++ = word;
   }
 
   // Copy the whole sequence into the SDRAM staging buffer and return the byte count.
   size_t prepare(const Sequence &elements) {
+    if (elements.size() > max_size/BYTES_TOTAL)
+      throw std::runtime_error("DMA buffer size exceeds configured staging buffer size.");
     size_t i = 0;
     for(const auto &e : elements)
       write_element(i++, e);
-    const size_t size = BYTES_TOTAL*i;
-    if (size > max_size)
-      throw std::runtime_error("DMA buffer size exceeds configured staging buffer size.");
-    return size; // return the size of the data in bytes
+    return BYTES_TOTAL*i;
   }
 
   template <typename T>
@@ -114,35 +104,21 @@ public:
 
   // Re-read the SDRAM staging buffer and check that it matches the source sequence.
   bool verify(const Sequence &elements) {
-    size_t pos = 0; // in units of words (32-bits, 4-bytes)
+    if (elements.size() > max_size/BYTES_TOTAL)
+      throw std::runtime_error("DMA buffer verification exceeds configured staging buffer size.");
     size_t element_index = 0;
     for(const auto &e : elements) {
-      if (4*pos + BYTES_TOTAL <= max_size) { // still fits in buffer
-        const size_t control_offset = pos*4;
-        auto py = sdram.get_ptr(pos*4);
-        const auto actual_control = *(control_t*)py;
-        if (actual_control != e.control())
-          throw_verify_mismatch(element_index, "control", control_offset, e.control(), actual_control);
-        pos++;
-        const size_t count_offset = pos*4;
-        auto pc = sdram.get_ptr(pos*4);
-        const auto actual_count = *(count_t*)pc;
-        if (actual_count != e.count())
-          throw_verify_mismatch(element_index, "count", count_offset, e.count(), actual_count);
-        pos++;
-        const size_t value_offset = pos*4;
-        auto pv = sdram.get_ptr(pos*4);
-        const auto actual_value = *(value_t*)pv;
-        if (actual_value != e.value())
-          throw_verify_mismatch(element_index, "value", value_offset, e.value(), actual_value);
-        pos++;
-      } else {
-        throw std::runtime_error("DMA buffer verification exceeds configured staging buffer size.");
+      const size_t offset = element_index * BYTES_TOTAL;
+      const auto words = Sample::pack(e.control(), e.count(), e.value());
+      const auto *src = static_cast<volatile bus_t *>(sdram.get_ptr(offset));
+      for (size_t i = 0; i < words.size(); i++) {
+        const auto actual = src[i];
+        if (actual != words[i])
+          throw_verify_mismatch(element_index, i == 0 ? "control" : i == 1 ? "count" : "value",
+                                offset + i*sizeof(bus_t), words[i], actual);
       }
       element_index++;
     }
-    if (4 * pos > max_size)
-      throw std::runtime_error("DMA buffer verification exceeds configured staging buffer size.");
     return true;
   }
 

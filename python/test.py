@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2025 Rok Zitko
 
+import os
 import pytest
 import pp
 import pp_impl
@@ -245,8 +246,8 @@ def test_BitFlip():
 def test_BitNot():
    v = pp.BitNot(0)
    assert v.value() == 0
-   assert v.result(0) == 0xFFFFFFFF
-   assert v.result(0xFFFFFFFF) == 0
+   assert v.result(0) == pp.DATA_MASK
+   assert v.result(pp.DATA_MASK) == 0
    assert v.mode_bits() == pp_impl.BITNOT
    assert v.desc() == pp_impl.bitnotstring
 
@@ -280,9 +281,9 @@ def test_BitXor():
 def test_BitXnor():
    v = pp.BitXnor(2)
    assert v.value() == 2
-   assert v.result(0) == 0xFFFFFFFF - 2
-   assert v.result(1) == 0xFFFFFFFF - 3
-   assert v.result(2) == 0xFFFFFFFF
+   assert v.result(0) == pp.DATA_MASK - 2
+   assert v.result(1) == pp.DATA_MASK - 3
+   assert v.result(2) == pp.DATA_MASK
    assert v.mode_bits() == pp_impl.BITXNOR
    assert v.desc() == pp_impl.bitxnorstring
 
@@ -316,6 +317,19 @@ def test_TriggerConditionFinal():
    assert v.value() == (2 << pp_impl.WIDTH_TRIGGER) + 2
    assert v.mode_bits() == pp_impl.TRIGGER + pp_impl.TRIGGERFINAL
    assert v.desc() == pp_impl.triggerstring + pp_impl.finalstring
+
+def test_data_width():
+   assert pp.WIDTH_DATA == pp_impl.WIDTH_DATA
+   assert pp.WIDTH_DATA == int(os.environ.get("DATA_WIDTH", pp.WIDTH_DATA))
+   assert pp.version == (6 if pp.WIDTH_DATA == 32 else (6 << 8) | pp.WIDTH_DATA)
+   assert pp.DATA_MASK == (1 << pp.WIDTH_DATA) - 1
+   assert pp.BYTES_TOTAL == 4 * pp.WORDS_TOTAL == (16 if pp.WIDTH_DATA > 32 else 12)
+   assert pp.max_size - 1 == (3296 if pp.WIDTH_DATA > 32 else 3381)
+   assert pp.HAS_AUX == (pp.WIDTH_DATA != 48)
+   assert pp.WIDTH_EXT_TRIGGER == (4 if pp.WIDTH_DATA == 48 else 8)
+   assert pp.el(0xffffffff, pp.DATA_MASK).value() == pp.DATA_MASK
+   with pytest.raises((IndexError, TypeError, OverflowError)):
+      pp.el(1, pp.DATA_MASK + 1)
 
 def test_el1():
    c = pp.Counter(1)

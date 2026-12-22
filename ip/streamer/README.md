@@ -56,6 +56,12 @@ It exposes:
 
 The Avalon-ST ingress accepts a channel tag for integration with channel-aware width adapters. `st_interface.sv` ignores the tag after the adapter has used it to keep upstream partial elements separate.
 
+`PP_DATA_WIDTH` selects 16, 24, 32 (default), 48 or 64 sample bits. The incoming
+element contains 32-bit control and count words followed by the zero-extended
+sample, high word first when wider than 32 bits. `st_interface.sv` removes the
+padding. Both FIFOs and the decoder use the logical sample width. See
+`docs/docs/details.md` for the wide initial-value and override register pairs.
+
 Both encoded-input FIFOs store the tail in even and odd RAM banks. The next
 two slots are fetched together so backpressure only selects which prefetched
 word follows the registered head. A simultaneous write to that slot is
@@ -123,6 +129,7 @@ That order follows the boundary from software-visible control interfaces toward 
 ## Verification and related docs
 
 - run RTL tests: `make -C ip test`
+- test all widths: `make width-check` and `make width-check-ip` (Quartus libraries required for the latter)
 - subsystem overview: `docs/docs/streamer.md`
 - low-level hardware details: `docs/docs/details.md`
 - CDC and clock ownership: `docs/docs/clock_domain.md`

@@ -41,6 +41,7 @@ NB_MODULE(pp_impl, m) {
   m.attr("bitsrlstring") = bitsrlstring;
 
   m.attr("WIDTH_TRIGGER") = WIDTH_TRIGGER;
+  m.attr("WIDTH_DATA") = WIDTH_DATA;
   m.attr("TRIGGER") = TRIGGER;
   m.attr("TRIGGERFINAL") = TRIGGERFINAL;
   m.attr("TRIGGER_MASK") = TRIGGER_MASK;

@@ -29,6 +29,7 @@
 #include "misc.hh"
 #include "verbosity.hh"
 #include "config.h"
+#include "data_register.hh"
 #include "definitions.hh"
 #include "colors.hh"
 
@@ -119,18 +120,12 @@ public:
 
   // Synchronized snapshot of the value visible on the actual output pins after any qout override muxing.
   value_t get_qout() {
-    if constexpr (std::is_same<value_t, uint32_t>::value) {
-      return qout.read();
-    }
-    static_assert(std::is_same<value_t, uint32_t>::value, "Only uint32_t value_t is currently supported");
+    return read_sample(qout, (QOUT_H-QOUT)*4);
   }
 
   // Synchronized snapshot of the raw streamer output value before the optional qout override path.
   value_t get_qout_streamer() {
-    if constexpr (std::is_same<value_t, uint32_t>::value) {
-      return qout_streamer.read();
-    }
-    static_assert(std::is_same<value_t, uint32_t>::value, "Only uint32_t value_t is currently supported");
+    return read_sample(qout_streamer, (QOUT_RAW_H-QOUT_STREAMER)*4);
   }
 
   trigger_t get_ext_trig_in() {
@@ -213,19 +208,13 @@ public:
   // State of the output bits before the streamer has triggered and begun advancing.
   // The active streamer-clock shadow updates only while the streamer is idle or reset.
   void set_initial_value(const value_t iv) {
-    if constexpr (std::is_same<value_t, uint32_t>::value) {
-      initial_value.write(iv);
-    }
-    static_assert(std::is_same<value_t, uint32_t>::value, "Only uint32_t value_t is currently supported");
+    write_sample(initial_value, (INIT_VAL_H-INIT_VAL)*4, iv);
   }
 
   // Value presented on the outputs when the qout override path is selected.
   // The active streamer-clock shadow updates only while the streamer is idle or reset.
   void set_qout_override(const value_t v) {
-    if constexpr (std::is_same<value_t, uint32_t>::value) {
-      qout_override.write(v);
-    }
-    static_assert(std::is_same<value_t, uint32_t>::value, "Only uint32_t value_t is currently supported");
+    write_sample(qout_override, (OVERRIDE_H-QOUT_OVERRIDE)*4, v);
   }
 
   // True if the output side encountered an underrun/buffer error during streaming.

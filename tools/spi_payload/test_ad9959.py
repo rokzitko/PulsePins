@@ -8,7 +8,7 @@ import tempfile
 import unittest
 import zlib
 
-from check_readback import check_readback, expand_sequence, waveform_crc32
+from check_readback import DATA_WIDTH, check_readback, expand_sequence, waveform_crc32
 
 
 GENERATOR = Path(sys.argv.pop(1)).resolve()
@@ -916,10 +916,14 @@ class Ad9959Test(unittest.TestCase):
     def test_quiet_readback_crc_comparison(self):
         # Independently serialize a stream that crosses the checker's chunk
         # boundary, including both repeated and changing pin values.
-        data = bytes.fromhex("78563412") * 70001 + bytes(12) + bytes.fromhex("efbeedfe") * 11
+        width = DATA_WIDTH // 8
+        first = bytes.fromhex("78563412cdabef89")[:width]
+        last = bytes.fromhex("efbeedfe67452301")[:width]
+        a, b = int.from_bytes(first, "little"), int.from_bytes(last, "little")
+        data = first * 70001 + bytes(3 * width) + last * 11
         crc = zlib.crc32(data)
-        self.assertEqual(waveform_crc32([(70001, 0x12345678), (3, 0), (11, 0xFEEDBEEF)]), crc)
-        sequence = "d 70001 0x12345678\nd 3 0\nd 11 0xfeedbeef\nfinal 0x2\nf\n"
+        self.assertEqual(waveform_crc32([(70001, a), (3, 0), (11, b)]), crc)
+        sequence = f"d 70001 {a:#x}\nd 3 0\nd 11 {b:#x}\nfinal 0x2\nf\n"
         log = (f"Readback report: size=3 length=70015\n"
                f"send_and_trig(): Final qout=0x00000002\n"
                f"send_and_trig(): CRC=0x{crc:08x} OK\n"

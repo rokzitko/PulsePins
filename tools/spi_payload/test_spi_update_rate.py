@@ -12,7 +12,7 @@ from unittest.mock import patch
 import zlib
 
 import spi_update_rate as rate
-from check_readback import expand_sequence, merge_runs
+from check_readback import DATA_WIDTH, expand_sequence, merge_runs
 
 
 def decode(runs):
@@ -149,9 +149,9 @@ class RateTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "test.seq"
             info = waveform.save(path)
-            data = b"".join(pins.to_bytes(4, "little") * ticks for ticks, pins in waveform.runs)
+            data = b"".join(pins.to_bytes(DATA_WIDTH // 8, "little") * ticks for ticks, pins in waveform.runs)
             self.assertEqual(info["crc32"], zlib.crc32(data))
-            self.assertEqual(info["ticks"], len(data) // 4)
+            self.assertEqual(info["ticks"], len(data) // (DATA_WIDTH // 8))
             self.assertEqual(path.read_text().splitlines()[-2:], ["final 0x2", "f"])
 
     def test_compact_replay_preserves_all_spi_edges_and_timing(self):
@@ -203,7 +203,7 @@ class RateTest(unittest.TestCase):
             self.assertEqual(info["ticks"], 5202)
             self.assertEqual(merge_runs(expanded), waveform.runs)
             self.assertEqual(info["crc32"], zlib.crc32(b"".join(
-                pins.to_bytes(4, "little") * ticks for ticks, pins in expanded)))
+                pins.to_bytes(DATA_WIDTH // 8, "little") * ticks for ticks, pins in expanded)))
 
     def test_forwarded_setup_has_same_register_writes_and_reset_timing(self):
         normal = rate.Ad9959Waveform(50e6)

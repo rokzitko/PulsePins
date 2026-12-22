@@ -7,10 +7,19 @@ Make targets keep their existing names (`test`, `test1`, etc.).
 ```sh
 make -C ip/streamer/tb_streamer -j4
 make -C ip test-icarus -j4
+make -C ip DATA_WIDTH=24 test-icarus -j4
+make DATA_WIDTH=48 check-ip -j4
 SEED=42 make -C ip/streamer/tb_st_interface test3
 SEED=random make -C ip/combiner/tb_combiner test2
 VERBOSE=1 WAVES=1 make -C ip/misc/tb_cdc test
 ```
+
+`DATA_WIDTH` defaults to 32. The runner passes `PP_DATA_WIDTH` to the
+simulator for 16, 24, 32, 48 or 64 bits. `make width-check` runs the host
+tests and width-dependent vendor-independent benches at all five widths.
+`make width-check-ip` runs the FIFO, replay, streamer and readback suites
+using `altera_mf.v` and `220model.v` from `QUARTUS_SIM_LIB`. The top-level
+Makefile defaults to the Quartus 24.1 installation under `~/altera_lite`.
 
 ## Artifacts and parallel runs
 

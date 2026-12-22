@@ -21,7 +21,7 @@ input wire clk,
 input wire reset,
 
 // Avalon-ST bus for streaming data
-input wire [WIDTH_TOTAL-1:0] asi_data,
+input wire [WIDTH_TRANSPORT-1:0] asi_data,
 input wire asi_valid,
 input wire asi_channel,
 output wire asi_ready,
@@ -62,8 +62,10 @@ logic asi_ready_streamer;
 // The generated width adapter uses this source tag; streamer semantics ignore it.
 wire unused_asi_channel = asi_channel;
 
-swap_endianness_96 sw(.in(asi_data),
-                      .out(input_data));
+wire [WIDTH_TRANSPORT-1:0] unpacked_data;
+swap_endianness_words #(.WIDTH(WIDTH_TRANSPORT)) sw(.in(asi_data), .out(unpacked_data));
+assign input_data = {unpacked_data[WIDTH_TRANSPORT-1 -: WIDTH_CONTROL+WIDTH_COUNTER],
+                     unpacked_data[WIDTH_DATA-1:0]};
 
 logic reset_streamer;           // clear all FIFOs, reset decoder
 logic trigger_enable_int;       // enable trigger
@@ -403,8 +405,6 @@ streamer st0 (
 .input_fifo_overflow_out(input_fifo_overflow_out)
 );
 
-logic [31:0] data_in;
-
 logic [31:0] crc_out;
 logic        crc_valid;
 
@@ -426,7 +426,7 @@ generate
   end
 endgenerate
 
-crc32 crc32_inst (
+crc32 #(.WIDTH(WIDTH_DATA)) crc32_inst (
  .clk(streamer_clk),
  .reset(streamer_reset),
  .data_en(qout_valid),
@@ -494,8 +494,11 @@ cdc_snapshot #(.WIDTH(GATING_STATUS_W)) gating_snapshot_inst (
   .dst_clk(clk), .dst_reset(reset), .dst_data(gating_status_clk), .dst_valid()
 );
 
+logic [31:0] initial_hi, override_hi, qout_hi, raw_hi;
 always_ff @(posedge clk) begin
   if (reset) begin
+    initial_hi <= 0;
+    override_hi <= 0;
     qout_select <= 0;
     trigger_reset_int <= 0;
     reset_streamer <= 0;
@@ -523,10 +526,12 @@ always_ff @(posedge clk) begin
       unique case (st_if_w_t'(avs_s0_address))
         IF_CTRL:       {stop_on_buffer_error, qout_select, trigger_reset_int, reset_streamer, trigger_enable_int, trigger_force_int, stop} <= avs_s0_writedata[6:0];
         INIT_VAL: begin
-          initial_value[WIDTH_AVS-1:0] <= avs_s0_writedata;
+          initial_value <= WIDTH_DATA'({initial_hi, avs_s0_writedata});
           initial_reload_seq_clk <= initial_reload_seq_clk + 1'b1;
         end
-        QOUT_OVERRIDE: qout_override[WIDTH_AVS-1:0] <= avs_s0_writedata;
+        INIT_VAL_H:    initial_hi <= avs_s0_writedata;
+        OVERRIDE_H:    override_hi <= avs_s0_writedata;
+        QOUT_OVERRIDE: qout_override <= WIDTH_DATA'({override_hi, avs_s0_writedata});
         GATING_W:      {gate_mask, gate_in_en, gating} <= avs_s0_writedata[WIDTH_TRIGGER+2-1:0];
         default:       ;
       endcase
@@ -537,13 +542,17 @@ end
 always_ff @(posedge clk) begin
   if (reset) begin
     avs_s0_readdata <= 0;
+    qout_hi <= 0;
+    raw_hi <= 0;
   end else if (avs_s0_read) begin
     // Readback exposes both direct state (status, outputs, trigger inputs) and transport
     // health information (overflow/CRC/FIFO counters) so software can verify streamer runs.
     unique case (st_if_r_t'(avs_s0_address))
       IF_STATUS:     avs_s0_readdata <= $bits(avs_s0_readdata)'(status_clk);
-      QOUT:          avs_s0_readdata <= qout_clk[WIDTH_AVS-1:0]; // 32 bit
-      QOUT_STREAMER: avs_s0_readdata <= qout_streamer_clk[WIDTH_AVS-1:0]; // 32 bit
+      QOUT:          {qout_hi, avs_s0_readdata} <= 64'(qout_clk);
+      QOUT_STREAMER: {raw_hi, avs_s0_readdata} <= 64'(qout_streamer_clk);
+      QOUT_H:        avs_s0_readdata <= qout_hi;
+      QOUT_RAW_H:    avs_s0_readdata <= raw_hi;
       EXT_TRIG_IN:   avs_s0_readdata <= $bits(avs_s0_readdata)'(trigger_in_clk);
       EXT_TRIG_CTRL: avs_s0_readdata <= $bits(avs_s0_readdata)'(ext_trig_ctrl_clk);
       GATING_R:      avs_s0_readdata <= $bits(avs_s0_readdata)'(gating_status_clk);

@@ -18,6 +18,12 @@ stress testing. Current-source builds collect logs under `/var/volatile/pulsepin
 accumulating `report.run_N` files during long burn-in runs. The runner exits with failure on the
 first failed sweep, including child processes killed by signals.
 
+## Testing different sample widths
+
+Run `make width-check` for all five widths with a host C++ compiler and Icarus. The checks include sample bounds, sequence files, word order and padding, independent CRC vectors, stalls, FIFO/DMA source switching, shifts, replay and combiner operations. `make width-check-ip` adds the Quartus simulation libraries for the FIFO, wrapper, trigger and readback benches. To test one build use `make DATA_WIDTH=48 check-profile check-ip python-check check-tools`.
+
+For each DE10-Nano build, run the [timing and playback checks](build.md#comparing-runtime-clock-profiles), then verify the matching ABI (6 at 32 bits, 1584 at 48 bits) and physical wiring before a board sweep. On the 48-bit build, check the [repurposed pins](de10_nano_reference.md#48-bit-output-map) with a high-impedance probe and test external triggers 0–3. The 32-bit AUX and external trigger 4–7 wiring procedures do not apply.
+
 ## Wiring up for testing
 
 Recommended color coding for connecting the DE10-Nano to a Saleae logic analyzer is provided in

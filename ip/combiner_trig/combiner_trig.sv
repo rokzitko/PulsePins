@@ -255,9 +255,17 @@ end
 // Apply input masks after forcing and inversion.
 logic [WIDTH-1:0] y1, y2, y3, y4;
 assign y1 = x1 & mask1_clk;
+`ifdef PP_DE10_48
+// No external bits 4..7 or AUX pins. Exclude absent sources from
+// reductions even after input inversion. Software forcing remains usable.
+wire [WIDTH-1:0] unavailable = force2 ? '0 : WIDTH'(8'hf0);
+assign y2 = ((x2 & mask2_clk) & ~unavailable) | ((mode == AND) ? unavailable : '0);
+assign y4 = force4 ? (x4 & mask4_clk) : {WIDTH{mode == AND}};
+`else
 assign y2 = x2 & mask2_clk;
-assign y3 = x3 & mask3_clk;
 assign y4 = x4 & mask4_clk;
+`endif
+assign y3 = x3 & mask3_clk;
 
 function automatic logic [31:0] majority4 (
  input logic [31:0] a,

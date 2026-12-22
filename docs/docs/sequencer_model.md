@@ -16,13 +16,13 @@ HPS means hard processor system (ARM cores), ST means [Avalon-ST](https://www.in
 
 ## Sequence elements
 
-Each element contains three 32-bit values in the released DE10-Nano build:
+Each element contains three unsigned fields:
 
-* `control_t y`: control parameter
-* `count_t c`: run length, replay count, or other count payload
-* `value_t v`: output value, replay length, or packed trigger payload
+* `control_t y`: 32-bit control parameter
+* `count_t c`: 32-bit run length, replay count, or other count payload
+* `value_t v`: `DATA_WIDTH`-bit output value, replay length, or packed trigger payload
 
-The standard transport order is control, count, value. Matching RTL and software builds can use different data or count widths.
+FIFO, DMA and readback use 32-bit words. Through 32 bits the order is `control, count, value`. Wider builds send `control, count, value_hi, value_lo`. Each word is little-endian in ARM memory; unused bits at the top of the sample are zero. For example, `d 5 0x123456789abc` on the 48-bit build sends `0, 5, 0x00001234, 0x56789abc`. The internal RTL drops the padding before decoding.
 
 The user-facing [PulsePins text sequence format](sequence_format.md) represents a normalized subset of this model rather than arbitrary raw element triplets.
 
@@ -124,12 +124,12 @@ The active output clock can be selected from the internal clock path or an exter
 
 ## Output enable and readback
 
-The 32 main output drivers default to high impedance. Setting the physical output enable `oe` lets the final combined `qout` value drive the pins. With `oe` low, the pins can instead be sampled by the readback and counter paths. The same output enable controls the bidirectional `qout_valid` and `qout_strobe` pads used by the external-capture path.
+All main output drivers default to high impedance. Setting the physical output enable `oe` lets the final combined `qout` value drive the pins. With `oe` low, the pins can instead be sampled by the readback and counter paths. The same output enable controls the bidirectional `qout_valid` and `qout_strobe` pads used by the external-capture path.
 
 The [Readback](readback.md) subsystem re-encodes `qout_valid`-qualified samples for self-test and capture. Replay of a readback export reproduces those normalized runs rather than recovering authored operators, control flow, no-strobe states, or elapsed invalid gaps. General C++ VCD export is a flattened regular-record projection with additional [fidelity limits](sequence_format.md#representation-fidelity).
 
 ## Configurable variants
 
-The RTL and software are structured for matching data and count widths other than 32 bits. PulsePins has been extended to 64 output channels and 64-bit counts, although only the 32-bit data/count DE10-Nano design is distributed as a prebuilt image.
+The [source builds](build.md#selecting-the-data-width) support 16, 24, 32, 48 and 64 data bits. The two DE10-Nano builds have [32 or 48 physical outputs](de10_nano_reference.md#48-bit-output-map). The 2026.12 prebuilt image uses 32.
 
 The design has also been ported to an Arria 10 platform for driving 10 Gb/s transceivers on a [Terasic HAN Pilot](https://www.terasic.com.tw/cgi-bin/page/archive.pl?Language=English&No=1133), corresponding to a 100 ps unit interval. These variants require matching RTL, generated hardware, and software builds.

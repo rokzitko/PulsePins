@@ -29,7 +29,7 @@ reg qin_valid;
 wire qin_clk = clk;
 reg qin_strobe;
 
-wire [cfg::WIDTH_TOTAL-1:0] aso_data;
+wire [cfg::WIDTH_TRANSPORT-1:0] aso_data;
 wire aso_valid;
 reg aso_ready;
 
@@ -44,7 +44,7 @@ int received = 0;
 int stalled_cycles = 0, sampled_inputs = 0;
 always @(posedge clk) if (!reset && aso_valid && !aso_ready) stalled_cycles++;
 always @(posedge qin_clk) if (!reset && qin_valid && !dut.input_reset) sampled_inputs++;
-logic [cfg::WIDTH_TOTAL-1:0] held_data;
+logic [cfg::WIDTH_TRANSPORT-1:0] held_data;
 
 rl_encoder_if dut(
   .clk, .reset,
@@ -110,8 +110,8 @@ always @(posedge clk) begin
   if (!reset && aso_valid && aso_ready) begin
     assert(dut.rdreq === 1'b1) else $fatal(1, "accepted readback word was not dequeued");
     case (received)
-      0: assert(aso_data === {32'd0, 32'd3, 32'h11}) else $fatal(1, "first encoded run mismatch: %h", aso_data);
-      1: assert(aso_data === {32'd0, 32'd4, 32'h22}) else $fatal(1, "second encoded run mismatch: %h", aso_data);
+      0: assert(aso_data === {32'd0, 32'd3, (cfg::WIDTH_TRANSPORT-64)'('h11)}) else $fatal(1, "first encoded run mismatch: %h", aso_data);
+      1: assert(aso_data === {32'd0, 32'd4, (cfg::WIDTH_TRANSPORT-64)'('h22)}) else $fatal(1, "second encoded run mismatch: %h", aso_data);
       default: $fatal(1, "extra encoded run: %h", aso_data);
     endcase
     received++;

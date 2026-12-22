@@ -11,7 +11,12 @@
 #include "sequence.hh"
 #include "streamer.hh"
 
-inline value_t random_value() { return random_u32(); }
+inline value_t random_value() {
+  const uint64_t lo = random_u32();
+  if constexpr (WIDTH_DATA > 32)
+    return ((uint64_t{random_u32()} << 32) | lo) & DATA_MASK;
+  return lo & DATA_MASK;
+}
 inline count_t random_count() { return random_u32(); }
 
 inline Sequence prepare_counter_sequence(const size_t v,
@@ -21,7 +26,7 @@ inline Sequence prepare_counter_sequence(const size_t v,
   if (verbose) std::cout << "v=" << std::dec << v << " c=" << c << std::endl;
   Sequence elements;
   for (size_t i = 0; i < v; i++)
-    elements.push_back(el(c, i));
+    elements.push_back(el(c, i & DATA_MASK));
   return elements;
 }
 
@@ -42,7 +47,7 @@ inline Sequence prepare_random_test_sequence(const unsigned long nr = 10,
         value = random_value();
       } while (value == previous_value);
     } else {
-      value = i;
+      value = i & DATA_MASK;
     }
     el e{Strobe((random_count() % max_block_len) + 1), BitLoad(value)}; // blocks of random length
     elements.push_back(e);
@@ -100,10 +105,10 @@ inline Sequence prepare_general_random_test_sequence(const unsigned long nr = 10
         e = el{Strobe(rnd_len), BitXnor(rnd_value)};
         break;
       case 9:
-        e = el{Strobe(rnd_len), BitSll(rnd_value % 32)};
+        e = el{Strobe(rnd_len), BitSll(rnd_value % WIDTH_DATA)};
         break;
       case 10:
-        e = el{Strobe(rnd_len), BitSrl(rnd_value % 32)};
+        e = el{Strobe(rnd_len), BitSrl(rnd_value % WIDTH_DATA)};
         break;
       }
       value = e.updated_value(previous_value);

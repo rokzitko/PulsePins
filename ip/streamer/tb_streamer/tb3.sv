@@ -70,7 +70,7 @@ initial begin
   trigger_force <= 1;
   wait(done === 1'b1);
   repeat (4) @(negedge clk);
-  assert(samples == 15 && qout === 32'hffffffff && !qout_valid && !buffer_error) else
+  assert(samples == 15 && qout === '1 && !qout_valid && !buffer_error) else
     $fatal(1, "incorrect replay completion: samples=%0d qout=%h", samples, qout);
   checker_done = 1;
 end
@@ -87,16 +87,16 @@ initial begin
   input_data <= 32'b0;
   input_valid <= 0;
   #10
-  input_data <= { STORE0, 32'h02, 32'hAA }; // 2x AA
+  input_data <= { STORE0, 32'h02, WIDTH_DATA'('hAA) }; // 2x AA
   input_valid <= 1;
   #1
-  input_data <= { STORE1, 32'h03, 32'hBB }; // 3x BB
+  input_data <= { STORE1, 32'h03, WIDTH_DATA'('hBB) }; // 3x BB
   input_valid <= 1;
   #1
-  input_data <= { REPLAY, 32'h0003, 32'h02 }; // replay 2 elements 3 times
+  input_data <= { REPLAY, 32'h0003, WIDTH_DATA'(2) }; // replay 2 elements 3 times
   input_valid <= 1;
   #1
-  input_data <= { 32'h4, 32'h1, 32'hffffffff }; // final
+  input_data <= { 32'h4, 32'h1, {WIDTH_DATA{1'b1}} }; // final
   input_valid <= 1;
   #1
   input_valid <= 0;
@@ -115,7 +115,9 @@ initial begin
   $display("SUCCESS");
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
+`ifndef IVERILOG
   $set_coverage_db_name("run_st_3.ucdb");
+`endif
   $finish;
 end
 

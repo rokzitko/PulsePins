@@ -408,7 +408,11 @@
 #define SYSID_QSYS_1_BASE 0x200
 #define SYSID_QSYS_1_SPAN 8
 #define SYSID_QSYS_1_END 0x207
+#if defined(PP_DATA_WIDTH) && PP_DATA_WIDTH != 32
+#define SYSID_QSYS_1_ID ((6 << 8) | PP_DATA_WIDTH)
+#else
 #define SYSID_QSYS_1_ID 6
+#endif
 #define SYSID_QSYS_1_TIMESTAMP 1776415104
 
 /*
@@ -823,8 +827,13 @@
 #define COMBINER_QOUT_COMPONENT_TYPE combiner
 #define COMBINER_QOUT_COMPONENT_NAME combiner_qout
 #define COMBINER_QOUT_BASE 0x7100
+#if PP_DATA_WIDTH > 32
+#define COMBINER_QOUT_SPAN 128
+#define COMBINER_QOUT_END 0x717f
+#else
 #define COMBINER_QOUT_SPAN 64
 #define COMBINER_QOUT_END 0x713f
+#endif
 
 /*
  * Macros for device 'fifo_rl_out', class 'altera_avalon_fifo'

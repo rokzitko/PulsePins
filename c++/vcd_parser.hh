@@ -300,7 +300,7 @@ inline std::vector<VcdUpdate> parseVcdUpdates(std::istream& in, std::string_view
       auto tok = detail::split_ws(t);
       if (tok.size() >= 2 && tok[1] == target_id) {
         const uint64_t raw = parseVerilogInt("'" + tok[0]);
-        const value_t value = detail::checked_narrow<value_t>(raw, "signal value", tok[0]);
+        const value_t value = Sample::checked(detail::checked_narrow<value_t>(raw, "signal value", tok[0]));
         updates.push_back(VcdUpdate{value, current_time});
       }
       continue;

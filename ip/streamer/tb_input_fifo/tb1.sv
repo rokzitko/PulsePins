@@ -60,20 +60,20 @@ input_fifo dut(
 );
 
 initial begin
-  data <= 96'b0;
+  data <= '0;
   wrreq <= 0;
   rdreq <= 0;
   #4
   wrreq <= 1;
-  data <= 96'h01;
+  data <= WIDTH_TOTAL'(1);
   #1
-  data <= 96'h02;
+  data <= WIDTH_TOTAL'(2);
   #1
-  data <= 96'h03;
+  data <= WIDTH_TOTAL'(3);
   #1
-  data <= 96'h04;
+  data <= WIDTH_TOTAL'(4);
   #1
-  data <= 96'h05;
+  data <= WIDTH_TOTAL'(5);
   #1
   wrreq <= 0;
 
@@ -92,18 +92,18 @@ end
 
 initial begin
   #8
-  // use #1step to perform the test after the non-blocking assignments
-  #1step assert(q == 1) else $fatal; // show ahead
+  // Sample one time-precision step after the non-blocking assignments.
+  #1ps assert(q == 1) else $fatal; // show ahead
   checks++;
 
   @(posedge rdreq);
   @(posedge clk); // next clock tick
-  #1step assert(q == 2) else $fatal; // advanced from 1 to 2
+  #1ps assert(q == 2) else $fatal; // advanced from 1 to 2
   checks++;
 
   @(posedge rdreq);
   @(posedge clk); // next clock tick
-  #1step assert(q == 5) else $fatal; // advanced from 4 to 5
+  #1ps assert(q == 5) else $fatal; // advanced from 4 to 5
   checks++;
 end
 
@@ -120,7 +120,9 @@ initial begin
   $display("SUCCESS");
   fh = $fopen("SUCCESS", "w");
   $fclose(fh);
+`ifndef IVERILOG
   $set_coverage_db_name("run_input_1.ucdb");
+`endif
   $finish;
 end
 

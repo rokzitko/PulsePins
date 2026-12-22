@@ -16,7 +16,7 @@ This directory contains a small integration block used to switch one downstream 
 4. only the selected input sees `ready` asserted
 5. each input has an independent 64-bit transfer counter that increments on successful handshakes
 
-The block does not buffer or reorder traffic. It is strictly a routing and statistics helper. In the HPS system, the output channel tag lets the generated 32-to-96 Avalon-ST width adapter keep partial elements for the two sources separate, so FIFO and DMA words are not packed into the same streamer element.
+The block does not buffer or reorder traffic. In the HPS system, the output channel tag lets the 32-to-96 or 32-to-128 Avalon-ST width adapter keep partial elements for the two sources separate, so FIFO and DMA words are not packed into the same streamer element.
 
 ## Programming model
 

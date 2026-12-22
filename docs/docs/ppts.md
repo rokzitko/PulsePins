@@ -51,7 +51,7 @@ The `sigA` stream is a secondary timestamp path with a selectable source. The se
 | `0` | Streamer trigger activated | Timestamp when the streamer trigger logic fires. |
 | `1` | Streamer trigger input 0 | Observe trigger input 0 at the streamer trigger block. |
 | `2` | External trigger input 0 | Observe external trigger input 0. |
-| `3` | Auxiliary input 0 | Observe AUX input 0. |
+| `3` | Auxiliary input 0 | Observe AUX input 0. Unavailable on the 48-bit DE10-Nano, where this pin is `qout[32]`. |
 | `4` | 1 s generated pulse | Check timestamp cadence against a slow internal source. |
 | `5` | 100 ms generated pulse | Check 10 Hz internal timing. |
 | `6` | 10 ms generated pulse | Check 100 Hz internal timing. |
@@ -127,7 +127,7 @@ Read only the `sigA` stream from the generated 1 s pulse:
 ppts -nopps -sigA -selA 4 -nr 5 -timeout 2
 ```
 
-Before connecting an external source to AUX0 for `-selA 3`, verify that AUX0 is configured as an input. Neither `ppts` nor `ppaux` changes AUX direction, and low-level settings can persist; with the source disconnected, `ppreset -i 0x0` restores the reset-default input direction.
+On the 32-bit DE10-Nano, verify that AUX0 is configured as an input before connecting an external source for `-selA 3`. Neither `ppts` nor `ppaux` changes AUX direction, and low-level settings can persist; with the source disconnected, `ppreset -i 0x0` restores the reset-default input direction.
 
 Read both streams and stop after 10 samples per stream:
 

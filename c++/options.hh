@@ -106,7 +106,7 @@ inline ClockSelectionOptions resolve_clock_selection_options(const InputParser &
     opts.source = StreamerClockSource::external;
   if (envVarExists("PP_CLK") || input.exists("-clk")) {
     opts.source = StreamerClockSource::raw_select;
-    opts.raw_select = parse_value(input, "-clk", get_env("PP_CLK"));
+    opts.raw_select = parse_uint32(input, "-clk", get_env("PP_CLK"));
   }
   return opts;
 }
