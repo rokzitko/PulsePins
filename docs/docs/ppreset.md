@@ -52,7 +52,7 @@ Shared startup options that are often relevant before a reset:
 
 ## Runtime clock settings
 
-An S2F reset can restore `core_clk` and `int_clk` to the fitted 125 MHz. With the internal source selected, `streamer_clk` follows `int_clk`. An explicit source selection also pulses S2F reset.
+PulsePins 2026.12 starts at **125 MHz (8 ns per cycle)**. With the internal source selected, `streamer_clk` follows `int_clk`. An S2F reset, including an explicit source selection, can restore either PLL to 125 MHz. Stop playback before changing clocks. `ppreset` drives the outputs, so disconnect any conflicting drivers first.
 
 `PP_CORE_PLL` and `PP_INT_PLL` supply default profiles for every invocation. To select the internal source and slow both clocks to 100 MHz once, lower the streamer clock before the core clock:
 
@@ -64,7 +64,17 @@ pptool -core_pll 100M
 pptool
 ```
 
-Check the final `core_clk=` and `int_clk=` register readbacks and the three `freq_meter:` measurements for `core_clk`, `int_clk`, and `streamer_clk`. After another reset, reapply any profiles that reverted and check again before running a workload.
+For **100 MHz (10 ns per cycle)**, all three `freq_meter:` readings (`core_clk`, `int_clk`, `streamer_clk`) should now be close to 100 MHz. Check the `core_clk=` and `int_clk=` register readbacks too. After another reset, reapply any profiles that reverted and check again before running a workload.
+
+To return to **125 MHz**, with the overrides above still unset, raise the core clock first:
+
+```bash
+pptool -core_pll 125M
+pptool -int_pll 125M
+pptool
+```
+
+Verify that all three clocks read 125 MHz. Both [presets](pllcalc.md#cli-pll-options) use the same FPGA image. A sequence written in raw cycles runs for 80% of its 100 MHz duration at 125 MHz. See the [text sequence example](manual/text_sequence.md) for converting counts.
 
 A [PLL profile](pllcalc.md) error occurs before reset. If the [FPGA-manager lock check](clock_domain.md#pll-programming) times out, `ppreset` exits with `RC_TIMEOUT` (64) and reports the status word. Restore the boot image and clear the overrides before retrying.
 

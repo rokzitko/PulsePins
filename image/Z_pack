@@ -1,2 +1,10 @@
 #!/bin/bash
-zip pulsepins_2026_06.zip pulsepins.img
+set -euo pipefail
+
+archive=pulsepins_2026_12.zip
+if [[ -e "$archive" ]]; then
+    echo "Move the existing $archive before packaging a new image." >&2
+    exit 1
+fi
+zip -T "$archive" pulsepins.img
+sha256sum "$archive"

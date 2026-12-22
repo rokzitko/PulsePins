@@ -405,9 +405,9 @@ class Timeline:
     def to_vcd(self, timescale: str = "1ns", ticks_per_cycle: int = 1) -> str:
         """Export defined timeline channels as a simple scalar VCD trace.
 
-        By default VCD timestamps use one tick per PulsePins cycle. For a
-        100 MHz streamer clock, pass ``timescale="10ns"`` and keep
-        ``ticks_per_cycle=1`` to make VCD time match wall-clock time.
+        By default VCD timestamps use one tick per PulsePins cycle. With
+        ``timescale="1ns"``, set ``ticks_per_cycle=8`` at 125 MHz or
+        ``ticks_per_cycle=10`` at 100 MHz to show physical durations.
         """
         if not isinstance(timescale, str) or not timescale.strip():
             raise TimelineError("timescale must be a non-empty string")

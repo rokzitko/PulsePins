@@ -10,14 +10,16 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <utility>
 
 using pll_rule_t = std::pair<std::string_view, std::string_view>;
 
+template <std::size_t N>
 inline std::string applyReplacement(std::string_view s,
-                                    const std::array<pll_rule_t, 17> &rules)
+                                    const std::array<pll_rule_t, N> &rules)
 {
   for (const auto &[from, to] : rules)
     if (s == from)
@@ -27,7 +29,8 @@ inline std::string applyReplacement(std::string_view s,
 
 // N,M,C triplets, freq = ref * M / (N * C), where ref = 50 MHz on DE10-Nano.
 // With the fitted /2 VCO post-divider, 50 MHz * M/N must be 300..800 MHz.
-inline constexpr std::array<pll_rule_t, 17> pll_rules {{
+inline constexpr std::array<pll_rule_t, 18> pll_rules {{
+  {"125M", "2,15,3"},    // Native DE10-Nano clock
   {"100M", "5,40,4"},
   {"80M",  "3,24,5"},
   {"75M",  "5,30,4"},

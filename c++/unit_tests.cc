@@ -1491,7 +1491,9 @@ TEST_CASE("PLL profiles account for the fitted divide-by-two VCO post-divider") 
   const auto native = pllcalc::make_parameters(2, 15, 3, 125e6);
   CHECK(native.vco_hz == doctest::Approx(750e6));
   CHECK(native.actual_hz == doctest::Approx(125e6));
-  CHECK_NOTHROW(resolve_pll_profile_config("2,15,3"));
+  const auto preset = resolve_pll_profile_config("125M");
+  CHECK(preset.config == native.config_string());
+  CHECK_FALSE(preset.calculated.has_value());
   CHECK(resolve_pll_profile_config("100M").config == "5,40,4");
 
   // Exercise the VCO limits independently of the operating profiles.
@@ -1506,7 +1508,7 @@ TEST_CASE("PLL profiles account for the fitted divide-by-two VCO post-divider") 
   CHECK(resolve_pll_profile_config("").config.empty());
 
   for (const auto mhz : {125, 150}) {
-    const auto request = std::to_string(mhz) + "M";
+    const auto request = std::to_string(mhz) + "MHz";
     const auto profile = resolve_pll_profile_config(request);
     REQUIRE(profile.calculated.has_value());
     CHECK(profile.calculated->actual_hz == doctest::Approx(mhz * 1e6));
@@ -1539,7 +1541,7 @@ TEST_CASE("PLL startup preflight checks environment profiles and tuning before p
 }
 
 TEST_CASE("PLL presets retain their frequencies or reject incompatible ratios") {
-  for (const auto mhz : {5, 10, 20, 25, 30, 40, 50, 60, 75, 80, 100}) {
+  for (const auto mhz : {5, 10, 20, 25, 30, 40, 50, 60, 75, 80, 100, 125}) {
     const auto profile = resolve_pll_profile_config(std::to_string(mhz) + "M");
     int n = 0, m = 0, c = 0;
     REQUIRE(pllcalc::parse_raw_config(profile.config, &n, &m, &c));

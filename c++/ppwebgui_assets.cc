@@ -164,6 +164,7 @@ const char *index_html = R"HTML(<!doctype html>
           </label>
           <label>core_clk profile
             <select name="core_profile" id="clocking-core-profile-select">
+              <option>125M</option>
               <option>100M</option>
               <option>80M</option>
               <option>75M</option>
@@ -181,6 +182,7 @@ const char *index_html = R"HTML(<!doctype html>
           </label>
           <label>int_clk profile
             <select name="int_profile" id="clocking-int-profile-select">
+              <option>125M</option>
               <option>100M</option>
               <option>80M</option>
               <option>75M</option>
@@ -203,7 +205,7 @@ const char *index_html = R"HTML(<!doctype html>
           <button id="clocking-measure-button" type="button" class="secondary-button">Remeasure clocks</button>
         </div>
       </form>
-      <div class="meta">Profile menus expose the standard strict `pll_rules.hh` presets. Raw `N,M,C` profiles and non-preset frequency strings are accepted only when they satisfy the same PFD/VCO legality checks as `pllcalc`. If `ppwebgui` starts from a nonstandard current profile, that exact value is shown so the UI stays honest. If startup used an unmanaged/raw source selector, the current source stays read-only until you explicitly apply `int_clk` or `ext_clk` here. `ext_clk` follows the external-source path of the currently loaded bitstream.</div>
+      <div class="meta">For internal playback, select <code>int_clk</code> and set both profiles to <strong>125M</strong> (8 ns per cycle) or <strong>100M</strong> (10 ns). Check the measured frequencies after applying the settings. Custom startup profiles also appear in the menus.</div>
       <div class="settings-grid">
         <div class="setting"><div class="label">ext_clk</div><div id="clocking-ext-hz" class="mono"></div></div>
         <div class="setting"><div class="label">int_clk</div><div id="clocking-int-hz" class="mono"></div></div>
@@ -1008,7 +1010,7 @@ const char *app_js = R"JS((() => {
     }
     const tracked = lastStatus.clocking.tracked;
     const measured = lastStatus.clocking.measured;
-    if (tracked.source === 'int_clk') {
+    if (tracked.source === 'int_clk' && tracked.int_profile) {
       const clock = pllProfileClock(tracked.int_profile);
       if (!clock) {
         return { ok: false, message: `Cannot resolve nominal int_clk profile ${tracked.int_profile}` };
@@ -1028,7 +1030,7 @@ const char *app_js = R"JS((() => {
       return { ok: false, message: 'Streamer clock has not been measured yet' };
     }
     const clock = { num: BigInt(rounded), den: 1n };
-    return { ok: true, clock, message: `unmanaged source ${tracked.source_display}, streamer clock rounded to ${formatClockHz(clock)}` };
+    return { ok: true, clock, message: `${tracked.source_display}, measured streamer clock rounded to ${formatClockHz(clock)}` };
   }
 
   function timelineTimeContext(errors = null) {
@@ -2080,9 +2082,11 @@ const char *app_js = R"JS((() => {
     tagElement.classList.toggle('hidden', !dirty);
   }
 
-  function ensureSelectValue(select, value, fallback = '100M') {
-    const resolved = value || fallback;
-    const hasOption = Array.from(select.options).some((option) => option.value === resolved);
+  function ensureSelectValue(select, value, measuredHz) {
+    const options = Array.from(select.options);
+    const measured = `${roundedLabClockHz(measuredHz) / 1e6}M`;
+    const resolved = value || (options.some((option) => option.value === measured) ? measured : '125M');
+    const hasOption = options.some((option) => option.value === resolved);
     if (!hasOption) {
       const dynamicOption = document.createElement('option');
       dynamicOption.value = resolved;
@@ -2158,8 +2162,8 @@ const char *app_js = R"JS((() => {
     } else {
       clockingSourceSelect.value = 'int_clk';
     }
-    ensureSelectValue(clockingCoreProfileSelect, clocking.tracked.core_profile);
-    ensureSelectValue(clockingIntProfileSelect, clocking.tracked.int_profile);
+    ensureSelectValue(clockingCoreProfileSelect, clocking.tracked.core_profile, clocking.measured.core_clk_hz);
+    ensureSelectValue(clockingIntProfileSelect, clocking.tracked.int_profile, clocking.measured.int_clk_hz);
     setClockingDirty(false);
   }
 

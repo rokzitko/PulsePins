@@ -5,7 +5,7 @@
 
 #pragma once
 
-#define VERSION "2026.06"
+#define VERSION "2026.12"
 
 const int tidbit = TIDBITNR;
 const int version = 6; // FPGA/host ABI version (should match SYSID_QSYS_1_ID)

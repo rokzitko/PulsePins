@@ -34,6 +34,15 @@ If no strict solution exists, `pllcalc` exits nonzero.
 
 ## CLI PLL Options
 
+For the [two validated internal clock settings](ppreset.md#runtime-clock-settings), use the same preset for both PLLs:
+
+| Preset | `N,M,C` | Physical VCO | Output time step |
+| ------ | ------- | ------------ | ---------------- |
+| `125M` (2026.12 default) | `2,15,3` | 750 MHz | 8 ns |
+| `100M` | `5,40,4` | 800 MHz | 10 ns |
+
+`125M` selects the counters fitted in the 2026.12 image. The standalone `pllcalc 125M` command searches for a solution independently and returns `2,20,4`. Both produce exactly 125 MHz.
+
 The normal `-core_pll` and `-int_pll` options first examine existing preset names from
 [`c++/pll_rules.hh`]({{ source_file("c++/pll_rules.hh") }}) and raw `N,M,C` strings. Raw triplets are accepted only when they satisfy the same strict `fPFD` and `fVCO` limits listed above. If the value is neither a preset nor raw parameters,
 the string is parsed as a requested frequency and the PLL calculator is used to obtain the N,M,C

@@ -51,11 +51,15 @@ make
 
 Release and ABI version updates:
 
-Release labels use the YYYY.MM form, for example 2026.06. Update these files for a release-label-only change:
+Release labels use the YYYY.MM form, for example 2026.12. Update these files for a release-label-only change:
 
 1. c++/ppversion.hh: VERSION is the release label printed by the C++ tools.
 2. image/etc/issue: login/banner release label for the image tree.
 3. docs/mkdocs.yml: extra.source_ref should point at the release tag/ref used by documentation source links.
+4. image/Z_pack: set the SD-card ZIP filename, for example `pulsepins_2026_12.zip`.
+
+After unmounting both partitions, run `./Z_pack` in `image/`. Record the printed SHA-256
+and the matching bitstream timestamp in `RELEASE-YYYY.MM.md` before publishing.
 
 Do not hand-edit generated or historical CLI transcripts just to change the displayed version string, such
 as recipes/ppqout or tests/README.xtal_on_DE10_Nano. Regenerate those examples only when their output is
