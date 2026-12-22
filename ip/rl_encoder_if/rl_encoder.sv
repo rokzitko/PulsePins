@@ -56,7 +56,7 @@ module rl_encoder
   logic [width_counter-1:0]   run_count;
 
   logic                       wrreq;
-  logic [width_data+width_counter-1:0] j;
+  (* preserve *) logic [width_data+width_counter-1:0] j;
 
   localparam logic [width_counter-1:0] ONE       = {{(width_counter-1){1'b0}}, 1'b1};
   localparam logic [width_counter-1:0] MAX_COUNT = {width_counter{1'b1}};
@@ -74,45 +74,32 @@ module rl_encoder
   // When `valid` drops, flush any pending run so the final observed value is not lost.
   wire flush_event = (~valid);
 
+  // The comparison decides only the single-bit restart and emission flags.
+  // Compute the possible increment independently. Preserve the previous
+  // run through a flush, including when a sample saturates the counter.
+  (* preserve *) logic start_run;
+  logic [width_counter-1:0] incremented;
+  assign run_count = start_run ? ONE : incremented;
+  wire change = data != run_value || run_count == MAX_COUNT;
+
   always_ff @(posedge input_clk or posedge reset_iclk) begin
     if (reset_iclk) begin
       have_run  <= 1'b0;
       run_value <= {width_data{1'b0}};
-      run_count <= {width_counter{1'b0}};
+      incremented <= '0;
+      start_run <= 1'b0;
       j         <= {(width_data+width_counter){1'b0}};
       wrreq     <= 1'b0;
     end else begin
-      wrreq <= 1'b0;  // default
-
-      // ------------------------------------------------------------
-      // SAMPLE EVENT
-      // ------------------------------------------------------------
+      // Only a valid write request exposes the payload to the FIFO.
+      j <= {run_count, run_value};
+      wrreq <= have_run && (flush_event || (sample_event && change));
       if (sample_event) begin
-        if (!have_run) begin
-          // start first run
-          have_run  <= 1'b1;
-          run_value <= data;
-          run_count <= ONE;   // = 1
-        end else if (data == run_value && run_count != MAX_COUNT) begin
-          // extend run
-          run_count <= run_count + ONE;
-        end else begin
-          // Emit the previous run because the value changed or the count saturated.
-          j         <= {run_count, run_value};
-          wrreq     <= 1'b1;
-
-          // start new run with current data
-          have_run  <= 1'b1;
-          run_value <= data;
-          run_count <= ONE;
-        end
-
-      // ------------------------------------------------------------
-      // FLUSH EVENT (valid dropped)
-      // ------------------------------------------------------------
-      end else if (flush_event && have_run) begin
-        j         <= {run_count, run_value};
-        wrreq     <= 1'b1;
+        have_run <= 1'b1;
+        run_value <= data;
+        start_run <= !have_run || change;
+        incremented <= run_count + ONE;
+      end else if (flush_event) begin
         have_run  <= 1'b0;
       end
     end

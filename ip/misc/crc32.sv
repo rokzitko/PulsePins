@@ -63,15 +63,16 @@ module crc32 (
 
   logic [31:0] crc_state;
   logic [31:0] crc_next;
-  logic [63:0] v;
+  // Both halves of every mask are the same. Mix the corresponding input
+  // and state bits once, before the fanout to the 32 parity functions.
+  (* keep *) wire [31:0] mixed = data_in ^ crc_state;
 
   // Combinational next-state computation (pure XOR)
   integer k;
   always_comb begin
-    v = {data_in, crc_state};
     crc_next = 32'h0;
     for (k = 0; k < 32; k++) begin
-      crc_next[k] = ^(v & MASK[k]);   // reduction XOR (parity)
+      crc_next[k] = ^(mixed & MASK[k][31:0]);
     end
   end
 

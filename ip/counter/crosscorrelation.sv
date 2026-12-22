@@ -78,6 +78,7 @@ end
 
 cdc_bus_update #(
   .WIDTH(SNAPSHOT_W),
+  .BANKED(1'b1),
   .RESET_VALUE('0)
 ) snapshot_cdc (
   .src_clk(d_clk),

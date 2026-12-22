@@ -42,7 +42,7 @@ logic [width_ctr-1:0] sum_run_l, sum_run_h;     // Sum of lengths of runs of low
 `ifdef DO_SUM2
   logic [width_ctr-1:0] sum2_run_l, sum2_run_h;   // Sum squared of lengths of runs of low/high level (liable to overflow)
 `endif
-logic [width_ctr-1:0] max_run_l, max_run_h;     // Longest low/high run
+(* preserve *) logic [width_ctr-1:0] max_run_l, max_run_h; // Longest low/high run
 logic [width_ctr-1:0] nr_glitch_l, nr_glitch_h; // Number of low/high glitches
 logic [width_ctr-1:0] ctr_run_r, nr_run_l_r, nr_run_h_r, sum_run_l_r, sum_run_h_r,
                       sum2_run_l_r, sum2_run_h_r, max_run_l_r, max_run_h_r, nr_glitch_l_r, nr_glitch_h_r;
@@ -62,6 +62,36 @@ logic first;                   // Have we seen the first valid sample of the cur
 logic d_prev;                  // Previous sampled value
 logic valid_prev;              // Previous state of valid signal
 logic [width_ctr-1:0] run_len; // Current run length in samples
+
+// While a run is open its level's maximum is constant. Crossing equality on
+// an increment therefore makes this a record until the length wraps. At a
+// boundary only the old level's maximum changes; the new level starts at 1.
+(* preserve *) logic longer_l, longer_h;
+(* preserve *) logic short_run;
+wire continuing = valid_reg && !first && d_reg == d_prev;
+// Classify in parallel with the length update. A wrapped length of zero
+// still compares short. No length reduction feeds the glitch counters.
+always_ff @(posedge d_clk) begin
+  if (reset)
+    short_run <= 1'b1;
+  else if (continuing)
+    short_run <= (&run_len) || (run_len < glitch_length);
+  else
+    short_run <= !valid_reg || (glitch_length >= 1);
+end
+
+always_ff @(posedge d_clk) begin
+  if (reset) begin
+    longer_l <= 0;
+    longer_h <= 0;
+  end else if (continuing) begin
+    longer_l <= !(&run_len) && (longer_l || run_len == max_run_l);
+    longer_h <= !(&run_len) && (longer_h || run_len == max_run_h);
+  end else begin
+    longer_l <= valid_reg && max_run_l == 0;
+    longer_h <= valid_reg && max_run_h == 0;
+  end
+end
 
 always_ff @(posedge d_clk) begin
   if (reset) begin
@@ -88,7 +118,7 @@ always_ff @(posedge d_clk) begin
       run_len <= 1;
       first <= 0;
     end else
-    if (valid_reg && !first && d_reg == d_prev) begin
+    if (continuing) begin
       run_len <= run_len+1;
     end else
     if ((valid_reg && !first && d_reg != d_prev) || (!valid_reg && valid_prev)) begin
@@ -99,8 +129,9 @@ always_ff @(posedge d_clk) begin
 `ifdef DO_SUM2
         sum2_run_l <= sum2_run_l + run_len*run_len;
 `endif
-        max_run_l <= (run_len > max_run_l ? run_len : max_run_l);
-        if (run_len <= glitch_length)
+        if (longer_l)
+          max_run_l <= run_len;
+        if (short_run)
           nr_glitch_l <= nr_glitch_l + 1;
       end else begin
         nr_run_h <= nr_run_h + 1;
@@ -108,8 +139,9 @@ always_ff @(posedge d_clk) begin
 `ifdef DO_SUM2
         sum2_run_h <= sum2_run_h + run_len*run_len;
 `endif
-        max_run_h <= (run_len > max_run_h ? run_len : max_run_h);
-        if (run_len <= glitch_length)
+        if (longer_h)
+          max_run_h <= run_len;
+        if (short_run)
           nr_glitch_h <= nr_glitch_h + 1;
       end
       ctr_run <= ctr_run+1;
@@ -151,6 +183,7 @@ assign sum2_run_h_r = '0;
 
 cdc_bus_update #(
   .WIDTH(SNAPSHOT_W),
+  .BANKED(1'b1),
   .RESET_VALUE('0)
 ) snapshot_cdc (
   .src_clk(d_clk),

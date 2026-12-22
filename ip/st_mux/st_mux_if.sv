@@ -47,18 +47,21 @@ logic requested_channel;
 logic [63:0] ctr1;
 logic [63:0] ctr2;
 
-// Count successful handshakes on each input path.
+// Register the two successful handshake events before driving the wide
+// incrementers. Include the most recent event on every readback edge.
+(* preserve *) logic [1:0] accepted;
+logic [63:0] base1, base2;
+assign ctr1 = base1 + 64'(accepted[0]);
+assign ctr2 = base2 + 64'(accepted[1]);
 always @(posedge clk) begin
   if (reset) begin
-    ctr1 <= 0;
-    ctr2 <= 0;
+    base1 <= 0;
+    base2 <= 0;
+    accepted <= 0;
   end else begin
-    if (asi_valid1 && asi_ready1) begin // both must be high!
-      ctr1 <= ctr1+1;
-    end
-    if (asi_valid2 && asi_ready2) begin
-      ctr2 <= ctr2+1;
-    end
+    base1 <= ctr1;
+    base2 <= ctr2;
+    accepted <= {asi_valid2 && asi_ready2, asi_valid1 && asi_ready1};
   end
 end
 

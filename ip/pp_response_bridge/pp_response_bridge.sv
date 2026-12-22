@@ -29,26 +29,15 @@ module pp_response_bridge #(
   input  logic                     m0_writeresponsevalid,
   input  logic [1:0]               m0_response
 );
-  typedef struct packed {
-    logic [ADDRESS_WIDTH-1:0] address;
-    logic [3:0]               byteenable;
-    logic [31:0]              writedata;
-  } payload_t;
-
-  payload_t incoming, spare;
-  logic spare_read, spare_write;
-  wire spare_valid = spare_read || spare_write;
-  wire stalled = (m0_read || m0_write) && m0_waitrequest;
-
-  // The spare slot absorbs the request accepted as downstream stalls.
-  // There is no combinational waitrequest path back through this bridge.
-  assign s0_waitrequest = reset || spare_valid;
-  assign incoming = {s0_address, s0_byteenable, s0_writedata};
+  // A branch has one owner until the downstream response. Keep one
+  // command register and clear its strobe on acceptance. The address
+  // decoder's waitrequest no longer gates the command payload.
+  wire occupied = m0_read || m0_write;
+  assign s0_waitrequest = reset || occupied;
 
   always_ff @(posedge clk) begin
-    if (!spare_valid) spare <= incoming;
-    if (!stalled)
-      {m0_address, m0_byteenable, m0_writedata} <= spare_valid ? spare : incoming;
+    if (!occupied)
+      {m0_address, m0_byteenable, m0_writedata} <= {s0_address, s0_byteenable, s0_writedata};
     s0_readdata <= m0_readdata;
     s0_response <= m0_response;
   end
@@ -56,19 +45,15 @@ module pp_response_bridge #(
   always_ff @(posedge clk or posedge reset) begin
     if (reset) begin
       {m0_read, m0_write} <= 2'b00;
-      {spare_read, spare_write} <= 2'b00;
       s0_readdatavalid <= 1'b0;
       s0_writeresponsevalid <= 1'b0;
     end else begin
-      if (!stalled) begin
-        {m0_read, m0_write} <= spare_valid ? {spare_read, spare_write} : {s0_read, s0_write};
-        {spare_read, spare_write} <= 2'b00;
-      end else if (!spare_valid) begin
-        {spare_read, spare_write} <= {s0_read, s0_write};
-      end
+      if (!occupied)
+        {m0_read, m0_write} <= {s0_read, s0_write};
+      else if (!m0_waitrequest)
+        {m0_read, m0_write} <= 2'b00;
 
-      // Only a downstream completion may acknowledge a command. Admission
-      // to either queue slot (or to the next interconnect) is not completion.
+      // Only a downstream completion may acknowledge a command.
       s0_readdatavalid <= m0_readdatavalid;
       s0_writeresponsevalid <= m0_writeresponsevalid;
     end

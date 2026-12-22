@@ -71,26 +71,16 @@ end
 // Channel selectors feeding the various instruments. Most blocks observe `sel0`, while
 // correlation and timing measurements additionally use `sel1` and `sel2`.
 localparam width_sel = $clog2(width_data); // 32 -> 5
-localparam int width_sel_cdc = 3*width_sel;
 logic [width_sel-1:0] sel0;
 logic [width_sel-1:0] sel1, sel2;
 logic [width_sel-1:0] sel_write_data;
-logic [width_sel-1:0] d_sel0, d_sel1, d_sel2;
-logic [width_sel_cdc-1:0] sel_cdc_src, sel_cdc_dst;
+logic [width_sel-1:0] d_sel1, d_sel2;
+localparam int ROUTE_W = width_data + 2*width_sel;
+logic [ROUTE_W-1:0] route_src, route_next;
+(* preserve *) logic [ROUTE_W-1:0] route_dst;
+logic [width_data-1:0] d_mask;
 
 assign sel_write_data = avs_s0_writedata[width_sel-1:0];
-
-always_comb begin
-  sel_cdc_src = { sel2, sel1, sel0 };
-  if (avs_s0_write) begin
-    case (avs_s0_address)
-      4'd4: sel_cdc_src = { sel2, sel1, sel_write_data };
-      4'd5: sel_cdc_src = { sel2, sel_write_data, sel0 };
-      4'd6: sel_cdc_src = { sel_write_data, sel1, sel0 };
-      default: ;
-    endcase
-  end
-end
 
 logic sel_cdc_update;
 assign sel_cdc_update = avs_s0_write &&
@@ -98,31 +88,46 @@ assign sel_cdc_update = avs_s0_write &&
                          avs_s0_address == 4'd5 ||
                          avs_s0_address == 4'd6);
 
+// Decode both alternatives before the mux. The ordinary mailbox uses
+// src_data only when src_update is true, so the write strobe need not
+// reach the incoming data path. Keep simultaneous selector updates atomic.
+(* keep *) wire [width_data-1:0] held_mask = width_data'(1) << sel0;
+(* keep *) wire [width_data-1:0] write_mask = width_data'(1) << sel_write_data;
+assign route_src = {avs_s0_address == 4'd6 ? sel_write_data : sel2,
+                    avs_s0_address == 4'd5 ? sel_write_data : sel1,
+                    avs_s0_address == 4'd4 ? write_mask : held_mask};
 cdc_bus_update #(
-  .WIDTH(width_sel_cdc),
-  .RESET_VALUE('0)
+  .WIDTH(ROUTE_W),
+  .PRECOMMIT(1'b1),
+  .RESET_VALUE(ROUTE_W'(1))
 ) selector_cdc (
   .src_clk(clk),
   .src_reset(reset),
-  .src_data(sel_cdc_src),
+  .src_data(route_src),
   .src_update(sel_cdc_update),
   .src_busy(),
   .dst_clk(d_clk),
   .dst_reset(d_cdc_reset),
   .dst_accept(1'b1),
-  .dst_data(sel_cdc_dst),
+  .dst_data(route_next),
   .dst_valid(),
   .dst_pending()
 );
 
-assign { d_sel2, d_sel1, d_sel0 } = sel_cdc_dst;
-
-logic d0;
-mux32to1 mux1 (
-  .in(d_reg),
-  .sel(d_sel0),
-  .out(d0)
-);
+// Apply the committing primary mask to the same input word that fills
+// d_reg. Keep only the final OR after this edge. A local count reset can
+// suppress data independently of a global selector-mailbox reset.
+localparam int GROUPS = (width_data+3)/4;
+wire [ROUTE_W-1:0] route_commit = d_cdc_reset ? ROUTE_W'(1) : route_next;
+wire [4*GROUPS-1:0] selected = (4*GROUPS)'(d & route_commit[width_data-1:0]);
+(* preserve *) logic [GROUPS-1:0] d_groups;
+always_ff @(posedge d_clk) begin
+  route_dst <= route_commit;
+  for (int g = 0; g < GROUPS; g++)
+    d_groups[g] <= !d_reset && |selected[4*g +: 4];
+end
+assign { d_sel2, d_sel1, d_mask } = route_dst;
+wire d0 = |d_groups;
 
 logic d1, d2;
 mux32to2 mux2 (
@@ -136,6 +141,28 @@ mux32to2 mux2 (
 logic [width_bus-1:0] result_bc;
 logic overflow_bc;
 
+// Keep the readout selects near the two wide local word muxes. All
+// copies sample the same Avalon write as the shared register.
+(* preserve, dont_merge *) logic basic_half, packet_half;
+(* preserve, dont_merge *) logic [2:0] basic_addr, packet_addr;
+always_ff @(posedge clk) begin
+  if (reset) begin
+    basic_half <= 0;
+    packet_half <= 0;
+    basic_addr <= '0;
+    packet_addr <= '0;
+  end else if (avs_s0_write) begin
+    if (avs_s0_address == 4'd2) begin
+      basic_half <= avs_s0_writedata[0];
+      packet_half <= avs_s0_writedata[0];
+    end
+    if (avs_s0_address == 4'd3) begin
+      basic_addr <= avs_s0_writedata[2:0];
+      packet_addr <= avs_s0_writedata[2:0];
+    end
+  end
+end
+
 basic_counter bc (
   .clk(clk),
   .clk_reset(reset),
@@ -145,13 +172,28 @@ basic_counter bc (
   .d(d0),
   .d_valid(d_valid_reg),
   .d_latch(d_latch),
-  .high_low(high_low),
-  .addr(addr[2:0]),
+  .high_low(basic_half),
+  .addr(basic_addr),
   .result(result_bc),
   .overflow(overflow_bc)
 );
 
 logic [width_bus-1:0] result_rc;
+
+// Keep the run-statistics read mux local, on the same CSR write edge.
+(* preserve, dont_merge, maxfan = 48 *) logic [3:0] runs_addr;
+(* preserve, dont_merge, maxfan = 48 *) logic runs_half;
+always_ff @(posedge clk) begin
+  if (reset) begin
+    runs_addr <= '0;
+    runs_half <= 0;
+  end else if (avs_s0_write) begin
+    if (avs_s0_address == 4'd2)
+      runs_half <= avs_s0_writedata[0];
+    if (avs_s0_address == 4'd3)
+      runs_addr <= avs_s0_writedata[3:0];
+  end
+end
 
 runs_counter rc (
   .clk(clk),
@@ -162,8 +204,8 @@ runs_counter rc (
   .d(d0),
   .valid(d_valid_reg),
   .latch(d_latch),
-  .high_low(high_low),
-  .addr(addr[3:0]),
+  .high_low(runs_half),
+  .addr(runs_addr),
   .result(result_rc)
 );
 
@@ -178,8 +220,8 @@ packet_stats ps (
   .reset(d_reset),
   .valid(d_valid_reg),
   .latch(d_latch),
-  .high_low(high_low),
-  .addr(addr[2:0]),
+  .high_low(packet_half),
+  .addr(packet_addr),
   .result(result_ps),
   .overflow(overflow_ps)
 );
@@ -281,9 +323,26 @@ autocorrelation #(
 
 logic [width_bus-1:0] result_sc;
 
+// Decode only the payload. Late Avalon write strobes select a register
+// enable instead of feeding a second address mux before the decoder.
+(* preserve *) logic [15:0] histogram_row;
+(* preserve, dont_merge, maxfan = 48 *) logic histogram_half;
+always_ff @(posedge clk) begin
+  if (reset) begin
+    histogram_row <= 16'b1;
+    histogram_half <= 0;
+  end else if (avs_s0_write) begin
+    if (avs_s0_address == 4'd3)
+      histogram_row <= 16'b1 << avs_s0_writedata[3:0];
+    if (avs_s0_address == 4'd2)
+      histogram_half <= avs_s0_writedata[0];
+  end
+end
+
 seq_counter #(
   .length(4),
-  .width_addr(4),
+  .width_addr(16),
+  .ONEHOT_ROWS(1'b1),
   .rolling(0)
 ) sc (
   .clk(clk),
@@ -294,8 +353,8 @@ seq_counter #(
   .d(d0),
   .valid(d_valid_reg),
   .latch(d_latch),
-  .high_low(high_low),
-  .addr(addr[3:0]),
+  .high_low(histogram_half),
+  .addr(histogram_row),
   .result(result_sc)
 );
 

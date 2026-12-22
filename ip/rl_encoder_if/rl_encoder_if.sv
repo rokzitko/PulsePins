@@ -155,18 +155,28 @@ always_ff @(posedge clk) begin
   end
 end
 
+// Capture the status words and address together. Only the local address
+// register drives the return-data mux. Retain the whole snapshot on idle.
+(* preserve *) logic [1:0] read_addr;
+logic [3:0] flags_q;
+logic [cfg::WIDTH_AVS-1:0] count_q, crc_q;
 always_ff @(posedge clk) begin
   if (reset) begin
-    avs_s0_readdata <= 0;
+    read_addr <= 2'b11;
   end else if (avs_s0_read) begin
-    // Software can inspect FIFO-empty state, encoder mode, overflow, observed sample count, and CRC.
-    unique case (avs_s0_address)
-      2'b00: avs_s0_readdata <= $bits(avs_s0_readdata)'({ overflow_clk, mode, reset_counter, empty });
-      2'b01: avs_s0_readdata <= counter_clk;
-      2'b10: avs_s0_readdata <= crc_out_clk;
-      default: avs_s0_readdata <= 0;
-    endcase
+    read_addr <= avs_s0_address;
+    flags_q <= { overflow_clk, mode, reset_counter, empty };
+    count_q <= counter_clk;
+    crc_q <= crc_out_clk;
   end
+end
+always_comb begin
+  unique case (read_addr)
+    2'b00: avs_s0_readdata = $bits(avs_s0_readdata)'(flags_q);
+    2'b01: avs_s0_readdata = count_q;
+    2'b10: avs_s0_readdata = crc_q;
+    default: avs_s0_readdata = 0;
+  endcase
 end
 
 endmodule

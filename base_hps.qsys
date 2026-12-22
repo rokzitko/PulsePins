@@ -2440,15 +2440,9 @@
  </module>
  <module
    name="reset_bridge_0"
-   kind="altera_reset_bridge"
-   version="21.1"
-   enabled="1">
-  <parameter name="ACTIVE_LOW_RESET" value="0" />
-  <parameter name="AUTO_CLK_CLOCK_RATE" value="100000000" />
-  <parameter name="NUM_RESET_OUTPUTS" value="1" />
-  <parameter name="SYNCHRONOUS_EDGES" value="deassert" />
-  <parameter name="USE_RESET_REQUEST" value="0" />
- </module>
+   kind="pp_core_reset"
+   version="1.0"
+   enabled="1" />
  <module
    name="reset_controller_0"
    kind="altera_reset_controller"
@@ -3374,197 +3368,201 @@
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.control_reset"
    end="h2f_control.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.ingress_reset"
    end="h2f_ingress.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.playback_reset"
    end="h2f_playback.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.capture_reset"
    end="h2f_capture.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.lw_reset"
    end="h2f_lw_pipeline.clk_reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.board_reset"
    end="sysid.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.board_reset"
    end="led_pio.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.board_reset"
    end="pb_pio.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.board_reset"
    end="sw_pio.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.board_reset"
    end="adc_ltc2308.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.io_reset"
    end="pio_trig_int.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.io_reset"
    end="pio_aux.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.io_reset"
    end="pio_trig_monitor.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.io_reset"
    end="pio_cfg.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.config_reset"
    end="sysid_qsys_0.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.config_reset"
    end="sysid_qsys_1.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.control_reset"
    end="sysid_h2f.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.stream1_reset"
    end="st_interface_1.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.aux_reset"
    end="st_mux_1.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.encoder_reset"
    end="rl_encoder_if.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.trig_reset"
    end="combiner_trig.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.qout_reset"
    end="combiner_qout.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.stream2_reset"
    end="st_interface_2.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.stream3_reset"
    end="st_interface_3.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.stream4_reset"
    end="st_interface_4.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.counter_reset"
    end="counter_q.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.aux_reset"
    end="ts_core_pps.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.io_reset"
    end="pio_elapsed.reset" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.stream1_reset"
    end="fifo_1.reset_in" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.capture_reset"
    end="fifo_rl.reset_in" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.stream2_reset"
    end="fifo_2.reset_in" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.stream3_reset"
    end="fifo_3.reset_in" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.stream4_reset"
    end="fifo_4.reset_in" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.aux_reset"
    end="fifo_ts_pps.reset_in" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.aux_reset"
    end="fifo_ts_sigA.reset_in" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.dma_reset"
    end="msgdma_1.reset_n" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.control_reset"
    end="freq_meter_0.reset_sink" />
  <connection
    kind="reset"
    version="21.1"
-   start="reset_bridge_0.out_reset"
+   start="reset_bridge_0.config_reset"
    end="mm_clock_crossing_bridge_0.s0_reset" />
  <interconnectRequirement for="$system" name="qsys_mm.clockCrossingAdapter" value="HANDSHAKE" />
  <interconnectRequirement for="$system" name="qsys_mm.enableEccProtection" value="FALSE" />
  <interconnectRequirement for="$system" name="qsys_mm.insertDefaultSlave" value="FALSE" />
  <interconnectRequirement for="$system" name="qsys_mm.maxAdditionalLatency" value="3" />
+ <interconnectRequirement for="mm_interconnect_9|msgdma_1_mm_read_agent.cp/router.sink" name="qsys_mm.postTransform.pipelineCount" value="1" />
+ <interconnectRequirement for="mm_interconnect_7|router.src/h2f_lw_pipeline_m0_wr_limiter.cmd_sink" name="qsys_mm.postTransform.pipelineCount" value="1" />
+ <interconnectRequirement for="mm_interconnect_7|router_001.src/h2f_lw_pipeline_m0_rd_limiter.cmd_sink" name="qsys_mm.postTransform.pipelineCount" value="1" />
+ <interconnectRequirement for="mm_interconnect_9|hps_0_f2h_sdram0_data_rd_cmd_width_adapter.src/hps_0_f2h_sdram0_data_rd_burst_adapter.sink0" name="qsys_mm.postTransform.pipelineCount" value="1" />
  <interconnectRequirement for="mm_interconnect_1|router.src/h2f_pipeline_m0_wr_limiter.cmd_sink" name="qsys_mm.postTransform.pipelineCount" value="1" />
  <interconnectRequirement for="mm_interconnect_1|h2f_pipeline_m0_wr_limiter.cmd_src/cmd_demux.sink" name="qsys_mm.postTransform.pipelineCount" value="0" />
 </system>

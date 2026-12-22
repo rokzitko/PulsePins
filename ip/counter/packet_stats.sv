@@ -47,10 +47,12 @@ logic [width_ctr-1:0] ctr_total_r, ctr_valid_r, ctr_idle_r,
 logic [width_ctr-2:0] pkt_len;          // only 2*pkt_len modulo 2^width_ctr is needed
 logic [width_ctr-1:0] sum2_including_current;
 logic valid_prev;
+(* preserve *) logic saturated;
 
 always_ff @(posedge d_clk) begin
   if (reset) begin
     ctr_total <= 0;
+    saturated <= 0;
     ctr_valid <= 0;
     ctr_idle <= 0;
     ctr_pkt_begin <= 0;
@@ -61,7 +63,9 @@ always_ff @(posedge d_clk) begin
     sum2_including_current <= 0;
     valid_prev <= 0; // not 'valid' here, avoid X propagation
   end else begin
-    if (ctr_total != {width_ctr{1'b1}}) // saturate counter (overflow will also be asserted)
+    // Both ...fe and ...ff give a saturated next value.
+    saturated <= &ctr_total[width_ctr-1:1];
+    if (!saturated)
       ctr_total <= ctr_total+1;
     if (valid) begin
       ctr_valid <= ctr_valid+1;
@@ -90,7 +94,7 @@ logic overflow_d;
 always_ff @(posedge d_clk) begin
   if (reset)
     overflow_d <= 0;
-  else if (ctr_total == {width_ctr{1'b1}})
+  else if (saturated)
     overflow_d <= 1;
 end
 
@@ -112,6 +116,7 @@ assign {ctr_pkt_len_sum2_r, ctr_pkt_len_sum_r, ctr_pkt_end_r,
 
 cdc_bus_update #(
   .WIDTH(SNAPSHOT_W),
+  .BANKED(1'b1),
   .RESET_VALUE('0)
 ) snapshot_cdc (
   .src_clk(d_clk),

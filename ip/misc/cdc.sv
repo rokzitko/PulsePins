@@ -44,7 +44,12 @@ endmodule
 module cdc_bus_update #(
   parameter int WIDTH = 1,
   parameter logic [WIDTH-1:0] RESET_VALUE = '0,
-  parameter bit SAMPLE_AHEAD = 1'b0
+  parameter bit SAMPLE_AHEAD = 1'b0,
+  parameter bit BANKED = 1'b0,
+  parameter bit PRECOMMIT = 1'b0,
+  parameter bit NEXT_VALUE = 1'b0,
+  parameter bit OFFER = 1'b0,
+  parameter logic [WIDTH-1:0] PRECOMMIT_MASK = {WIDTH{1'b1}}
 )(
   input  wire             src_clk,
   input  wire             src_reset,
@@ -86,10 +91,31 @@ module cdc_bus_update #(
   wire src_ack_event = src_ack_sync ^ src_ack_sync_d;
   wire src_can_send = !src_inflight || src_ack_event;
 
+  // Keep the write enables local to each 64-bit slice. Only src_req_tgl
+  // crosses domains. These copies follow it on exactly the same edges.
+  localparam int SLICES = (WIDTH + 63) / 64;
+  (* preserve, dont_merge *) logic [SLICES-1:0] bank_phase;
+
+  // Wide snapshots can use the two existing registers as alternate banks.
+  // Phase 0 owns src_send_data, phase 1 owns src_pending_data. A fresh
+  // sample writes only the opposite bank, even on an ack/send coincidence.
+  // Its contents stay fixed from the request until the returned ack.
+  initial assert (!(SAMPLE_AHEAD && BANKED) && !(PRECOMMIT && (BANKED || SAMPLE_AHEAD)) &&
+                  !(NEXT_VALUE && (PRECOMMIT || BANKED || SAMPLE_AHEAD)))
+    else $error("BANKED, PRECOMMIT, NEXT_VALUE and SAMPLE_AHEAD are mutually exclusive");
+  initial assert (!OFFER || NEXT_VALUE)
+    else $error("OFFER requires NEXT_VALUE");
+
   always_ff @(posedge src_clk) begin
     if (src_reset) begin
-      src_send_data       <= RESET_VALUE;
-      src_pending_data    <= RESET_VALUE;
+      // Neither bank is observable before an update writes it and sends
+      // a request. Reset the handshake and destination, not the wide banks.
+      if (!BANKED) begin
+        src_send_data     <= RESET_VALUE;
+        src_pending_data  <= RESET_VALUE;
+      end else begin
+        bank_phase        <= '0;
+      end
       src_pending_valid   <= 1'b0;
       src_req_tgl         <= 1'b0;
       src_inflight        <= 1'b0;
@@ -105,12 +131,24 @@ module cdc_bus_update #(
         src_inflight <= 1'b0;
 
       if (src_update) begin
-        src_pending_data  <= src_data;
+        if (BANKED) begin
+          for (int i = 0; i < WIDTH; i++) begin
+            if (bank_phase[i/64])
+              src_send_data[i] <= src_data[i];
+            else
+              src_pending_data[i] <= src_data[i];
+          end
+        end else begin
+          src_pending_data <= src_data;
+        end
         src_pending_valid <= 1'b1;
       end
 
       if (src_can_send && (src_update || src_pending_valid)) begin
-        src_send_data     <= src_update ? src_data : src_pending_data;
+        if (!BANKED)
+          src_send_data <= src_update ? src_data : src_pending_data;
+        else
+          bank_phase <= {SLICES{~src_req_tgl}};
         src_req_tgl       <= ~src_req_tgl;
         src_inflight      <= 1'b1;
         src_pending_valid <= 1'b0;
@@ -134,6 +172,9 @@ module cdc_bus_update #(
 
   wire dst_req_sync = dst_req_sync_chain[1];
   wire dst_req_event = dst_req_sync ^ dst_req_sync_d;
+  // At a request edge the next phase is the complement of the last one.
+  // Select using the prior committed phase, not a synchronizer's first tap.
+  wire [WIDTH-1:0] dst_payload = (BANKED && !dst_req_sync_d) ? src_pending_data : src_send_data;
 
   // An always-ready receiver can register a calculation on the held payload
   // alongside dst_valid. Only use that result when dst_valid is asserted.
@@ -148,6 +189,24 @@ module cdc_bus_update #(
       always_ff @(posedge dst_clk) if (!dst_reset)
         assert(dst_accept) else $fatal(1, "SAMPLE_AHEAD requires an always-ready destination");
       // synthesis translate_on
+    end else if (PRECOMMIT) begin : gen_precommit
+      // Only the masked fields feed calculations sampled on the commit
+      // edge. The others always come from the mailbox's own register.
+      wire [WIDTH-1:0] preview = dst_req_event ? src_send_data : dst_committed_data;
+      assign dst_data = (preview & PRECOMMIT_MASK) | (dst_committed_data & ~PRECOMMIT_MASK);
+      // synthesis translate_off
+      always_ff @(posedge dst_clk) if (!dst_reset)
+        assert(dst_accept) else $fatal(1, "PRECOMMIT requires an always-ready destination");
+      // synthesis translate_on
+    end else if (NEXT_VALUE) begin : gen_next_value
+      // For a consumer registering the value on the commit edge, with
+      // backpressure. A new request has priority over a queued payload.
+      // The consuming register must use the same synchronous dst_reset.
+      // OFFER permits parallel evaluation before the acceptance decision.
+      // The receiver then selects between this offer and its held value.
+      assign dst_data = ((OFFER || dst_accept) && dst_req_event) ? src_send_data :
+                        ((OFFER || dst_accept) && dst_pending_valid) ? dst_pending_data :
+                        dst_committed_data;
     end else begin : gen_committed
       assign dst_data = dst_committed_data;
     end
@@ -170,11 +229,11 @@ module cdc_bus_update #(
       if (dst_req_event) begin
         dst_ack_tgl <= ~dst_ack_tgl;
         if (dst_accept) begin
-          dst_committed_data <= src_send_data;
+          dst_committed_data <= dst_payload;
           dst_valid         <= 1'b1;
           dst_pending_valid <= 1'b0;
         end else begin
-          dst_pending_data  <= src_send_data;
+          dst_pending_data  <= dst_payload;
           dst_pending_valid <= 1'b1;
         end
       end else if (dst_accept && dst_pending_valid) begin
@@ -220,6 +279,29 @@ module cdc_snapshot #(
     .dst_pending()
   );
 
+endmodule
+
+// Three-stage level sampler with reset carried alongside the raw samples.
+// Neither the input nor the first interstage path needs a reset mux.
+module cdc_level_sample (
+  input  wire dst_clk,
+  input  wire dst_reset,
+  input  wire async_in,
+  output logic sync_out
+);
+  (*
+  altera_attribute = {
+    "-name SYNCHRONIZER_IDENTIFICATION \"FORCED IF ASYNCHRONOUS\"; ",
+    "-name DONT_MERGE_REGISTER ON; ",
+    "-name PRESERVE_REGISTER ON" }
+  *) logic [1:0] samples;
+  logic [1:0] clears;
+
+  always_ff @(posedge dst_clk) begin
+    samples <= {samples[0], async_in};
+    clears <= {clears[0], dst_reset};
+    sync_out <= (dst_reset || |clears) ? 1'b0 : samples[1];
+  end
 endmodule
 
 `default_nettype wire

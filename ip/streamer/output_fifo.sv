@@ -17,9 +17,10 @@ input wire [WIDTH_DATACTRL-1:0] data,   // input data + control register
 input wire wrreq,              // if 1, data is written to FIFO each time wrclk is asserted
 input wire rdreq,              // if 1, data is read from FIFO each time rdclk is asserted
 
-output reg [WIDTH_DATA-1:0] qout,  // output data
-output reg qout_valid,         // valid/enable signal
+(* preserve *) output reg [WIDTH_DATA-1:0] qout,  // output data
+(* preserve *) output reg qout_valid,         // valid/enable signal
 output wire qout_written,      // one-cycle pulse when qout is updated
+output wire [WIDTH_DATA-1:0] write_data, // FIFO head, valid on qout_written
 output reg strobe,             // clock/strobe for output data (inverted rdclk)
 output reg strobe_enable,      // Goes high when all conditions for streaming are fulfilled. Signal is exported for debugging purposes.
 output reg almost_full,        // 1 if the buffer is too full, used for input data throttling
@@ -55,20 +56,29 @@ always_ff @(posedge wrclk) begin
   end
 end
 
+// Register the accepted event locally. The visible count includes it so
+// the read-side snapshot is taken on exactly the original edge.
+(* preserve *) logic accepted;
+logic [WIDTH_STAT-1:0] counted;
+assign ctr_out = counted + WIDTH_STAT'(accepted);
 always_ff @(posedge rdclk) begin
   if (rdrst) begin
-    ctr_out <= '0;
+    counted <= '0;
+    accepted <= 1'b0;
   end else begin
-    if (read_fire) begin  // actual FIFO element reads
-      ctr_out <= ctr_out + 1;
-    end
+    counted <= ctr_out;
+    accepted <= read_fire;
   end
 end
 
+// Store the decision with the word. The write-side data is already
+// registered, and the read-side data enable needs only this one RAM bit.
+wire word_update = !data[WIDTH_DATA+BIT_RETRIG] || data[WIDTH_DATA+BIT_TERMINATE];
+wire head_update;
 dcfifo #(
  .intended_device_family("CycloneV"), // only relevant for functional simulation
  .lpm_numwords(length),
- .lpm_width(WIDTH_DATACTRL),
+ .lpm_width(WIDTH_DATACTRL+1),
  .lpm_widthu(widthu),
  .add_usedw_msb_bit("ON"),            // adds one bit to wrusedw port, prevents wrapping around to zero when FIFO is full
  .lpm_showahead("ON"),                // OFF (Normal mode: FIFO IP core treats the rdreq port as a normal read request that only performs read operation when the port is asserted.
@@ -84,17 +94,18 @@ inst1
 (
  .wrclk   (wrclk),
  .rdclk   (rdclk),
- .data    (data),
+ .data    ({word_update, data}),
  .wrreq   (wrreq),
  .rdreq   (rdreq_nrr),
  .aclr    (reset),
- .q       (qc),
+ .q       ({head_update, qc}),
  .rdempty (empty),
  .wrusedw (used)
 );
 
 logic [WIDTH_DATA-1:0] q;
 assign q = qc[WIDTH_DATA-1:0];
+assign write_data = q;
 logic [WIDTH_CONTROL-1:0] control;
 assign control = qc[WIDTH_DATACTRL-1:WIDTH_DATA];
 
@@ -153,12 +164,14 @@ always_ff @(posedge rdclk) begin
     buffer_error <= 1;
 end
 
-logic data_update, valid, wr_last;
+logic data_update, valid;
 // No-strobe elements still update qout; only qout_valid/strobe are suppressed.
 assign data_update = read_fire && is_data && !done;
 assign valid       = data_update && !is_no_strobe;
-assign wr_last     = read_fire && is_last && !done;
-assign qout_written = !rdrst && (data_update || wr_last);
+// Qualify the read independently of RAM data. A terminator has priority
+// over a simultaneous retrigger when deciding whether to update the pins.
+(* keep *) wire can_write = !rdrst && !retrig_requested && !empty && !done && rdreq;
+assign qout_written = can_write && head_update;
 
 always_ff @(posedge rdclk) begin
   if (rdrst) begin
@@ -200,6 +213,9 @@ end
 
   // ---- Simulation guards ----
   // synthesis translate_off
+  always_ff @(posedge rdclk) if (!rdrst && !empty)
+    assert(head_update === (!is_retrig || is_last))
+      else $fatal(1, "FIFO sample enable does not match stored controls");
   // The decoder registers wrreq, so the first almost_full cycle can still
   // carry the previous cycle's accepted sample into the reserved space.
   logic throttled;

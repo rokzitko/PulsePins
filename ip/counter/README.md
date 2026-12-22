@@ -41,6 +41,12 @@ Software controls the subsystem by programming a small set of selector registers
 
 This model is shared by the C++ wrapper in `c++/counter.hh` and by the `ppcounter` command documented in `docs/docs/ppcounter.md`.
 
+The integrated histogram uses `ONEHOT_ROWS`: the wrapper captures one
+select per row alongside the ordinary address register. It captures the
+half-word separately. Four local read groups sample the current snapshot
+on the usual result edge, including when a new snapshot commits. Their
+bitwise OR is the result. Standalone instances default to binary addressing.
+
 ## Correlation depth
 
 The integrated `counter_if.sv` instance currently sets autocorrelation/crosscorrelation lag depth to `c_len = 3`.
@@ -55,6 +61,15 @@ The wrapper exposes three channel selectors:
 - `sel1`, `sel2` - secondary channel pair used by two-input measurements and timing capture
 
 Most instruments use `sel0`, while correlation and elapsed-time paths consume `sel1` and `sel2` as well.
+The control domain converts `sel0` to a one-hot mask. The mask and both
+secondary selectors cross together; the reset mask selects channel zero.
+The current and newly written primary channels are decoded in parallel.
+Only writes to the three selector addresses update the mailbox.
+The basic and packet instruments keep local copies of the readout address
+and half-word selector, updated on the same writes as the shared registers.
+The committing mask qualifies four-bit groups of the incoming word on
+the input sampling edge. Their OR selects the primary level at the same
+time as both secondary levels, including during a live selector write.
 
 ## Clocking and latching
 
@@ -69,6 +84,13 @@ Important maintenance facts:
 - `reset_all` and `latch_all` are synchronized into `d_clk`
 - channel selector updates cross into `d_clk` through a coherent latest-value CDC update before driving data-domain muxes
 - readout happens from the control side after a latch operation
+- `cdc_bus_update` with `BANKED=1` holds each captured snapshot in the bank
+  selected by its request phase. The other bank can take a newer latch while
+  the receiver is busy. Local phase copies steer 64-bit groups on the same
+  latch. Only the common request crosses to the receiver, which commits the
+  requested bank on the same
+  edge as the ordinary latest-value handshake. The two sides share a logical
+  global reset; resetting the working counters leaves this handshake intact.
 - the time-counter path is slightly different: it converts selected channel edges into asynchronous start/stop events and measures elapsed time back in `clk`
 
 See also `README.clock_domains` and `docs/docs/clock_domain.md`.

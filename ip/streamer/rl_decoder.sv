@@ -23,42 +23,52 @@ module rl_decoder
 
   // Output FIFO (throttled)
   input  wire                     out_almost_full,
-  output reg [WIDTH_DATA-1:0]         out_data,
+  (* preserve *) output reg [WIDTH_DATA-1:0] out_data,
   output reg [WIDTH_CONTROL-1:0]      out_control,
   output reg                      out_wrreq,
 
   // Initial previous value for the very first effective run
-  input  wire [WIDTH_DATA-1:0]        initial_data
+  input  wire [WIDTH_DATA-1:0]        initial_data,
+  output wire                     in_ready        // accepts a regular tuple on this edge
 );
 
   localparam int SHIFT_BITS = $clog2(WIDTH_DATA);
 
-  // ---- op(mode) application: combines previous output with registered data ----
-  function automatic logic [WIDTH_DATA-1:0]
-  apply_op(input logic [WIDTH_DATA-1:0] prev,
-           input logic [WIDTH_DATA-1:0] dat,
-           input logic [3:0]        opmode,
-           input logic              overshift);
-    unique case (bit_op_t'(opmode))
-      BITLOAD:  apply_op = dat;           // load
-      BITSET, BITOR:   apply_op = prev | dat;
-      BITCLEAR: apply_op = prev & ~dat;   // clear bits in mask
-      BITFLIP, BITXOR: apply_op = prev ^ dat;
-      BITNOT:   apply_op = ~prev;         // invert all bits
-      BITAND:   apply_op = prev & dat;    // bitwise AND
-      BITXNOR:  apply_op = prev ^~ dat;   // bitwise XNOR (equivalence)
+  // Decode bias and pass mask in parallel. Each output bit is the bias
+  // XOR the masked, rotated previous bit. Discard logical shift wraparound.
+  localparam logic [WIDTH_DATA-1:0] ONES = {WIDTH_DATA{1'b1}};
+  logic [WIDTH_DATA-1:0] if_zero, pass;
+  logic [SHIFT_BITS-1:0] rotate;
+  wire [SHIFT_BITS-1:0] amount = in_data[SHIFT_BITS-1:0];
+  wire overshift = |in_data[WIDTH_DATA-1:SHIFT_BITS];
+  always_comb begin
+    rotate = '0;
+    unique case (bit_op_t'(in_opmode))
+      BITSET, BITOR:   {if_zero, pass} = {in_data, ~in_data};
+      BITCLEAR:        {if_zero, pass} = {~ONES, ~in_data};
+      BITFLIP, BITXOR: {if_zero, pass} = {in_data, ONES};
+      BITNOT:          {if_zero, pass} = {ONES, ONES};
+      BITAND:          {if_zero, pass} = {~ONES, in_data};
+      BITXNOR:         {if_zero, pass} = {~in_data, ONES};
 `ifndef DISABLE_VARIABLE_SHIFTS
-      BITSLL:   apply_op = overshift ? '0 : prev << dat[SHIFT_BITS-1:0];
-      BITSRL:   apply_op = overshift ? '0 : prev >> dat[SHIFT_BITS-1:0];
+      BITSLL: begin
+        rotate = -amount;
+        if_zero = '0;
+        pass = overshift ? '0 : ONES << amount;
+      end
+      BITSRL: begin
+        rotate = amount;
+        if_zero = '0;
+        pass = overshift ? '0 : ONES >> amount;
+      end
 `endif
-      default:   apply_op = dat;           // BITLOAD
+      default: {if_zero, pass} = {in_data, ~ONES};
     endcase
-  endfunction
+  end
 
   // ---- State ----
-  logic [WIDTH_DATA-1:0]    curr_data;
-  logic [3:0]               curr_opmode;
-  logic                     overshift;
+  (* preserve *) logic [WIDTH_DATA-1:0] map_zero, pass_mask;
+  (* preserve *) logic [SHIFT_BITS-1:0] rotation;
   logic [WIDTH_COUNTER-1:0] curr_cnt;        // remaining repeats
   logic [WIDTH_CONTROL-1:0] curr_control;    // pass-through control for this run
   logic run_active, first_sample, last_sample;
@@ -68,6 +78,11 @@ module rl_decoder
   wire can_emit = run_active && !out_almost_full;
   wire can_load_next = !run_active || (last_sample && !out_almost_full);
   wire load_fire = !reset && !reload_initial && can_load_next && in_valid;
+  // Give the shared queue an independent, single-LUT readiness test.
+  // Neither tuple validity nor the trigger flag feeds this calculation.
+  (* keep *) wire queue_ready = !reset && !reload_initial &&
+                                (!run_active || (last_sample && !out_almost_full));
+  assign in_ready = queue_ready;
 
 `ifndef DISABLE_PRNG
   logic [63:0] rnd;
@@ -88,11 +103,33 @@ module rl_decoder
   // Apply the operation on the first emission rather than on load. The output
   // register already holds the correct base, including the last PRNG sample.
   wire [WIDTH_DATA-1:0] prev_value = out_data;
-  wire [WIDTH_DATA-1:0] curr_value = curr_is_prng ? rnd[WIDTH_DATA-1:0] :
-      apply_op(prev_value, curr_data, curr_opmode, overshift);
+  // Two 4:1 LUTs and a final 16-position select. A zero pass bit makes
+  // that bit a constant, including for PRNG, load and overshift words.
+  wire [2*WIDTH_DATA-1:0] doubled = {prev_value, prev_value};
+  (* keep *) wire [WIDTH_DATA-1:0] fine = doubled[rotation[1:0] +: WIDTH_DATA];
+  wire [2*WIDTH_DATA-1:0] fine_twice = {fine, fine};
+  (* keep *) wire [WIDTH_DATA-1:0] coarse = fine_twice[{rotation[3:2], 2'b00} +: WIDTH_DATA];
+  wire [WIDTH_DATA-1:0] routed = rotation[4] ? {coarse[15:0], coarse[31:16]} : coarse;
+  wire [WIDTH_DATA-1:0] bias = curr_is_prng ? rnd[WIDTH_DATA-1:0] : map_zero;
+  wire [WIDTH_DATA-1:0] curr_value = bias ^ (routed & pass_mask);
 
   always_comb
     in_rdreq = load_fire;
+
+  // Only a live run needs its map held. Capture on every available slot
+  // so reload, reset and input validity do not fan out to all map bits.
+  // A speculative map is overwritten by the next accepted record.
+  always_ff @(posedge clk) begin
+    if (can_load_next) begin
+      map_zero <= if_zero;
+`ifndef DISABLE_PRNG
+      pass_mask <= in_control[BIT_PRNG] ? '0 : pass;
+`else
+      pass_mask <= pass;
+`endif
+      rotation <= rotate;
+    end
+  end
 
   // ---- Main process ----
   always_ff @(posedge clk) begin
@@ -118,9 +155,6 @@ module rl_decoder
         run_active   <= (in_counter != '0);
         first_sample <= 1'b1;
         last_sample  <= (in_counter == WIDTH_COUNTER'(1));
-        curr_data    <= in_data;
-        curr_opmode  <= in_opmode;
-        overshift    <= |in_data[WIDTH_DATA-1:SHIFT_BITS];
         curr_cnt     <= in_counter;
         curr_control <= in_control;
       end else if (can_emit) begin

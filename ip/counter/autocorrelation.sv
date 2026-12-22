@@ -49,15 +49,29 @@ always_ff @(posedge d_clk) begin
   end
 end
 
+// Register the result of the channel mux and lag comparison before the
+// carry chain, forwarding that event into the current snapshot.
+(* preserve *) logic [length:1] match_q;
+logic [width_ctr-1:0] base [1:length];
+genvar lag;
+generate
+  for (lag = 1; lag <= length; lag = lag + 1) begin : count_lag
+    assign acc[lag] = base[lag] + width_ctr'(match_q[lag]);
+  end
+endgenerate
+
 integer i;
 always_ff @(posedge d_clk) begin
   if (reset) begin
+    match_q <= '0;
     for (i = 1; i <= length; i++)
-      acc[i] <= '0;
-  end else if (valid) begin
+      base[i] <= '0;
+  end else begin
     // For lag `i`, compare the current sample with the sample stored `i` valid cycles ago.
-    for (i = 1; i <= length; i++)
-      if (ctr >= i) acc[i] <= acc[i] + (d == array[i-1] ? 1 : 0); // array[0] contains *previous* element
+    for (i = 1; i <= length; i++) begin
+      match_q[i] <= valid && ctr >= i && d == array[i-1];
+      base[i] <= acc[i];
+    end
   end
 end
 
@@ -77,6 +91,7 @@ end
 
 cdc_bus_update #(
   .WIDTH(SNAPSHOT_W),
+  .BANKED(1'b1),
   .RESET_VALUE('0)
 ) snapshot_cdc (
   .src_clk(d_clk),

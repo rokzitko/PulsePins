@@ -22,6 +22,31 @@ It then applies one selected combination mode and can optionally replace the fin
 
 The registered `combiner.sv` version is the normal timed datapath block. The combinational variant exists mainly for experiments and completeness when latency matters more than clocked boundaries.
 
+The control domain combines input forcing and inversion into an XOR bias.
+The first datapath register applies the previous force/bias and the mask
+being committed at that edge. The second uses the committed mode and output
+controls. This preserves the two-stage latency even during live writes.
+`PRECOMMIT_MASK` limits the preview after the two request flops to the
+128 input mask bits. The combiner always accepts and registers the masked
+inputs on the commit edge. All other fields use the mailbox's committed
+register directly, retaining the previous force and bias on that edge.
+Runtime timing checks bound the complete paths to the 128 masked input bits.
+The mask qualifies the live-input enable and bias separately, in parallel
+with selecting the streamer word. The input register captures their XOR.
+
+The mailbox carries the forced or masked output bias and mutually exclusive
+logic and sum masks. `SUM12` zeroes operands 3 and 4 on the same input
+register edge as a mode commit and uses the `SUM1234` adder. Software
+still reads the original mask, inversion and force registers.
+The control side decodes the non-sum operations into seven selection
+bits in the mailbox. Direct selections use OR with the three other
+operands masked to zero. The decoder and masks change together and
+leave the software-visible configuration and masks intact.
+Two controls select AND or OR, and two select odd parity, even parity,
+or majority. These groups apply the output bias while the adder,
+packing and subtraction run in parallel. The result is captured on the
+original output edge.
+
 ## Programming model
 
 All combiner variants expose the same small Avalon-MM model:

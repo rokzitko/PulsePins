@@ -607,6 +607,9 @@ set_global_assignment -name SYSTEMVERILOG_FILE ip/misc/heartbeat.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ip/misc/activity_monitor.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ip/misc/reset.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ip/misc/pulse_gen_timebase.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ip/misc/periodic_epoch.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ip/pp_response_bridge/pp_host_bus.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ip/pp_response_bridge/pp_light_bus.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ip/misc/sig_mux.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ip/misc/crc32.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ip/misc/rand_signal_gen.sv

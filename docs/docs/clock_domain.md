@@ -219,7 +219,9 @@ Current behavior:
 - synchronizer chain for `sig`
 - synchronizer chain for `sigA`
 - rising-edge capture in `clk`
-- top-level ref-clock timing pulses cross into `clk` as toggles before the `sigA` mux
+- the generated `sigA` sources share one reference-clock strobe per millisecond. The first rising edge sets the epoch. The strobe stays high for 8192 reference cycles to identify the core PLL ratio. At 100, 125 or 150 MHz, `periodic_epoch` generates later pulses locally every 100000, 125000 or 150000 clocks, with synchronous decade enables. Loss of PLL lock restarts acquisition. Other ratios use the synchronized reference strobes directly.
+- internal PPS capture uses the one-second event of that same epoch, so its timestamp coincides with every thousandth generated millisecond. This removes a separate asynchronous sample of `PPS_XTAL` and changes the internal PPS phase by a few core clocks. The reference-domain elapsed counter and debug pin still use `PPS_XTAL`. Selecting `PPS_IN` still timestamps actual external edges through the original synchronizer.
+- three qualifiers select the 10 ms, 100 ms and 1 s subsets. They travel with the strobe and stay stable until the next millisecond. A 4 ns launch-net constraint, full-path checks and two sampling registers put them ahead of the three-stage strobe synchronizer.
 
 ### Frequency meter
 
@@ -250,11 +252,12 @@ CDC structure in [`ip/freq_meter/freq_meter.sv`]({{ source_file("ip/freq_meter/f
 
 Reset release is domain-specific.
 
-For the Cyclone V build, [`pulsepins.tcl`]({{ source_file("pulsepins.tcl") }}) places the final
-`rst_controller_001` synchronizer register at `FF_X6_Y36_N32` near the global network input.
-This shortens the route to the core interconnect's asynchronous clears without adding a reset
-cycle. If Platform Designer renumbers reset controllers, verify the assignment against the core
-reset source in the fitter report and recheck recovery and removal.
+In the core domain, [`pp_core_reset`]({{ source_file("ip/pp_core_reset/pp_core_reset.sv") }})
+asserts asynchronously. Two shared synchronizer stages feed sixteen local release registers.
+All branches release on the third edge. The two AXI bridges, four Avalon branches, DMA,
+board peripherals, I/O, PLL access, counters, auxiliary logic and four streamers each have
+a separate driver. The SDC excludes only the incoming asynchronous clear pins of this
+controller. Time the entire release tree, including downstream recovery and removal.
 
 ## CDC and reset helper blocks
 
@@ -345,6 +348,12 @@ The SDC covers:
 - exclusion of mux-select controls from ordinary timing analysis; the PLL management logic is timed at 50 MHz
 
 The async clock groups are timing exceptions only. They tell TimeQuest not to enforce a synchronous setup/hold relationship across those clocks; they do not make the crossing safe. RTL must use an appropriate CDC structure or a documented software-stable protocol.
+
+With `PRECOMMIT`, `cdc_bus_update` previews only the bits enabled by
+`PRECOMMIT_MASK` (all bits by default). These bits must be consumed by
+registers on the always-ready commit edge. The other bits retain the
+committed payload until that edge. The output combiner previews only
+its input masks, so simultaneous bias changes still take effect one sample later.
 
 The `INIT_VAL` return path uses `cdc_bus_update` with `SAMPLE_AHEAD` and `dst_accept` tied high.
 The source holds the tag until acknowledged. The core samples it alongside the second request

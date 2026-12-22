@@ -99,6 +99,22 @@ module preprocessor
       dout_replay_reg <= memory[next_i];
   end
 
+  // Sample the prospective repetition count whenever idle. Only an
+  // accepted, legal replay can make it live. The length decoder need
+  // not enable the 32-bit counter or its final-cycle comparison.
+  always_ff @(posedge clk) begin
+    if (reset) begin
+      j          <= '0;
+      last_cycle <= 1'b0;
+    end else if (!active) begin
+      j          <= counter;
+      last_cycle <= (counter == WIDTH_COUNTER'(1));
+    end else if (dout_ready && last_elem && !infinite) begin
+      j          <= j - 1'b1;
+      last_cycle <= (j == WIDTH_COUNTER'(2));
+    end
+  end
+
   // Both finite and infinite replay use the same address sequence. Keep
   // the wide countdown off the RAM address, enable and output paths.
   always_ff @(posedge clk) begin
@@ -106,23 +122,16 @@ module preprocessor
       active          <= 1'b0;
       infinite        <= 1'b0;
       last_index      <= '0;
-      last_cycle      <= 1'b0;
       i               <= '0;
-      j               <= '0;
     end else if (replay && req_len_valid) begin
       active     <= 1'b1;
       infinite   <= (counter == '0);
       last_index <= WIDTH_POSITION'(req_len - 1'b1);
-      last_cycle <= (counter == WIDTH_COUNTER'(1));
       i          <= '0;
-      j          <= counter;
     end else if (replay_fire) begin
       i <= next_i;
-      if (last_elem && !infinite) begin
+      if (last_elem && !infinite)
         active     <= !last_cycle;
-        last_cycle <= (j == WIDTH_COUNTER'(2));
-        j          <= j - 1'b1;
-      end
     end
   end
 

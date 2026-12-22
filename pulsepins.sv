@@ -1230,16 +1230,18 @@ assign pio_elapsed = elapsed;
    assign ARDUINO_IO[15:14] = '0;
 `endif
 
-// Pulse generation starts in ref_clk and crosses as toggles into the timestamp/core domain.
+// All four generated timestamp sources use the same rising edge. Alternating
+// toggle polarities can cross on different core clocks near a sampling edge.
 logic pulse_1ms;
 logic pulse_10ms;
 logic pulse_100ms;
 logic pulse_1s;
 logic [3:0] pulse_ref;
-logic [3:0] pulse_ref_tgl;
-logic [3:0] pulse_core_tgl;
-logic [3:0] pulse_core_tgl_d;
-wire [3:0] pulse_core = pulse_core_tgl ^ pulse_core_tgl_d;
+logic [13:0] pulse_window;
+logic [3:1] pulse_ref_mask;
+(* preserve *) logic [3:1] pulse_mask_meta, pulse_mask_sync;
+logic pulse_level;
+wire [3:0] pulse_core;
 
 pulse_gen_timebase #( .CLK_FREQ_HZ(REF_CLK_FREQ_HZ) ) pg_inst (
  .clk(ref_clk),
@@ -1250,31 +1252,44 @@ pulse_gen_timebase #( .CLK_FREQ_HZ(REF_CLK_FREQ_HZ) ) pg_inst (
  .pulse_1s(pulse_ref[3])       // 1 s pulse (every 1000 ms)
 );
 
+// Hold the qualifiers for a full millisecond. Stretch the common strobe
+// for 8192 reference clocks to measure the core/reference clock ratio.
 always_ff @(posedge ref_clk) begin
-  if (reset_ref)
-    pulse_ref_tgl <= '0;
-  else
-    pulse_ref_tgl <= pulse_ref_tgl ^ pulse_ref;
-end
-
-genvar pulse_cdc_i;
-generate
-  for (pulse_cdc_i = 0; pulse_cdc_i < 4; pulse_cdc_i++) begin : gen_pulse_ref_to_core
-    cdc_bit_sync sync_pulse_ref_to_core (
-      .dst_clk(core_clk),
-      .dst_reset(reset),
-      .async_in(pulse_ref_tgl[pulse_cdc_i]),
-      .sync_out(pulse_core_tgl[pulse_cdc_i])
-    );
+  if (reset_ref) begin
+    pulse_window <= '0;
+    pulse_ref_mask <= '0;
+  end else if (pulse_ref[0]) begin
+    pulse_window <= 14'd8192;
+    pulse_ref_mask <= pulse_ref[3:1];
+  end else if (pulse_window[13]) begin
+    pulse_window <= pulse_window + 1'b1;
   end
-endgenerate
-
-always_ff @(posedge core_clk) begin
-  if (reset)
-    pulse_core_tgl_d <= '0;
-  else
-    pulse_core_tgl_d <= pulse_core_tgl;
 end
+
+cdc_bit_sync sync_pulse_ref_to_core (
+  .dst_clk(core_clk),
+  .dst_reset(reset),
+  .async_in(pulse_window[13]),
+  .sync_out(pulse_level)
+);
+
+// The mask is only used on the third strobe synchronization edge.
+// Bound its flight to the first sample in pulsepins.sdc.
+always_ff @(posedge core_clk) begin
+  if (reset) begin
+    pulse_mask_meta <= '0;
+    pulse_mask_sync <= '0;
+  end else begin
+    pulse_mask_meta <= pulse_ref_mask;
+    pulse_mask_sync <= pulse_mask_meta;
+  end
+end
+
+periodic_epoch timebase (
+  .clk(core_clk), .reset(reset),
+  .level(pulse_level), .qualifiers(pulse_mask_sync),
+  .tick(pulse_core)
+);
 
 assign pulse_1ms = pulse_core[0];
 assign pulse_10ms = pulse_core[1];
@@ -1284,16 +1299,18 @@ assign pulse_1s = pulse_core[3];
 // Timestamp subsystem routing.
 //
 // The timestamp core has two logical inputs:
-// - PPS path: selects either the crystal-derived 1 Hz tick (`PPS_XTAL`) or the external PPS pin
+// - PPS path: selects either the crystal-referenced core epoch or the external PPS pin
 // - auxiliary `sigA` path: selects one of several internal timing/debug signals through `pio_cfg`
 //
 // This lets software timestamp both a reference timing signal and one user-selected internal
 // or external event source at the same time.
 
 // Time-stamping logic
-logic ts_sel_pps; // Select PPS input signal: 0 = PPS_XTAL, 1 = PPS_IN
+logic ts_sel_pps; // Select PPS input signal: 0 = internal 1 Hz, 1 = PPS_IN
 assign ts_sel_pps = pio_cfg[`CFG_TS_SEL_PPS];
-assign ts_core_pps_sig = (ts_sel_pps ? PPS_IN : PPS_XTAL);
+// Sampling the raw crystal divider a second time can move the PPS edge
+// by one core clock. Use the same epoch as the generated sigA sources.
+assign ts_core_pps_sig = (ts_sel_pps ? PPS_IN : pulse_1s);
 
 `define TS_SIGA_MUX
 `ifdef TS_SIGA_MUX

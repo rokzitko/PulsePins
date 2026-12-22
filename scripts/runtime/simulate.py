@@ -17,8 +17,10 @@ def system(project):
     qsys = (project / "base_hps/synthesis/base_hps.v").read_text()
     instances = {m[2]: m[0] for m in re.finditer(
         r"^\t(\w+) (?:#\(.*?^\t\) )?(\w+) \(\n.*?^\t\);", qsys, re.M | re.S)}
-    selected = ["h2f_pipeline", "rst_controller_001", "rst_controller_002",
-                "msgdma_1", "st_mux_1", "combiner_qout"]
+    selected = ["h2f_pipeline", "msgdma_1", "st_mux_1", "combiner_qout"]
+    selected.extend(name for name, body in instances.items()
+                    if name == "reset_bridge_0" or
+                    (name.startswith("rst_controller") and "(clk_1_clk_clk)" in body))
     for i in range(1, 5):
         selected.extend([f"fifo_{i}", f"st_interface_{i}"])
     selected.extend(name for name, body in instances.items()
@@ -50,7 +52,7 @@ def sources(project):
     sub = project / "base_hps/synthesis/submodules"
     patterns = ("base_hps_mm_interconnect_*.*v", "altera_merlin_*.*v", "altera_*burst_converter.sv",
                 "altera_avalon_s*.*v", "altera_avalon_mm_bridge.v", "altera_axi_bridge.sv", "pp_response_bridge.sv",
-                "altera_reset_*.v", "altera_std_synchronizer*.v", "base_hps_avalon_st_adapter*.*v",
+                "altera_reset_*.v", "pp_core_reset.sv", "altera_std_synchronizer*.v", "base_hps_avalon_st_adapter*.*v",
                 "base_hps_fifo_1.v", "st_mux_if.sv", "combiner.sv", "base_hps_msgdma_1.v",
                 "dispatcher.v", "descriptor_buffers.v", "fifo_with_byteenables.v", "read_*.v",
                 "write_signal_breakout.v", "response_block.v", "csr_block.v", "MM_to_ST_Adapter.v")
@@ -60,7 +62,7 @@ def sources(project):
         if (sub / name).read_bytes() != (project / path).read_bytes():
             raise ValueError(f"Stale generated RTL: {path}")
         files.append(sub / name)
-    return [*files, project / "ip/misc/delay.sv"]
+    return [*files, project / "ip/misc/delay.sv", project / "ip/pp_response_bridge/pp_host_bus.sv"]
 
 
 def run(out, log, command):

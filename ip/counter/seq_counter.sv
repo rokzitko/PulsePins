@@ -19,7 +19,8 @@ module seq_counter
   parameter width_addr = length, // address for reading counters: same as length
   parameter width_bus = 32,      // Avalon MM data bus width
   parameter width_ctr = 64,      // Counter sizes
-  parameter rolling = 1          // 1=rolling (overlapping), 0=snapshots (non-overlapping)
+  parameter rolling = 1,         // 1=rolling (overlapping), 0=snapshots (non-overlapping)
+  parameter bit ONEHOT_ROWS = 1'b0 // one registered select per histogram row
 )(
   input wire clk,
   input wire clk_reset,
@@ -106,6 +107,7 @@ end
 
 cdc_bus_update #(
   .WIDTH(SNAPSHOT_W),
+  .BANKED(1'b1),
   .RESET_VALUE('0)
 ) snapshot_cdc (
   .src_clk(d_clk),
@@ -121,15 +123,40 @@ cdc_bus_update #(
   .dst_pending()
 );
 
-logic [width_ctr-1:0] v;
-always_comb
-  v = ctr_r[addr];
-
-always_ff @(posedge clk) begin
-  if (clk_reset)
-    result <= '0;
-  else
-    result <= high_low ? v[2*width_bus-1:width_bus] : v[width_bus-1:0];
-end
+genvar bank;
+generate
+  if (ONEHOT_ROWS) begin : gen_banks
+    // Exactly one of the four groups can contribute a nonzero word.
+    // Retire each local selection on the original result edge.
+    localparam int ROWS = SNAPSHOT_COUNTERS/4;
+    initial assert (length >= 2 && width_addr == SNAPSHOT_COUNTERS);
+    (* preserve *) logic [width_bus-1:0] part [0:3];
+    for (bank = 0; bank < 4; bank++) begin : gen_word
+      logic [width_ctr-1:0] selected;
+      integer row;
+      always_comb begin
+        selected = '0;
+        for (row = bank*ROWS; row < (bank+1)*ROWS; row++)
+          selected = selected | ({width_ctr{addr[row]}} & ctr_r[row]);
+      end
+      always_ff @(posedge clk) begin
+        if (clk_reset)
+          part[bank] <= '0;
+        else
+          part[bank] <= high_low ? selected[2*width_bus-1:width_bus] : selected[width_bus-1:0];
+      end
+    end
+    always_comb
+      result = part[0] | part[1] | part[2] | part[3];
+  end else begin : gen_direct
+    wire [width_ctr-1:0] v = ctr_r[addr];
+    always_ff @(posedge clk) begin
+      if (clk_reset)
+        result <= '0;
+      else
+        result <= high_low ? v[2*width_bus-1:width_bus] : v[width_bus-1:0];
+    end
+  end
+endgenerate
 
 endmodule

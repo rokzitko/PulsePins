@@ -28,12 +28,19 @@ proc check_net_delays {rate corner} {
     report_net_delay -file $report
     set file [open $report r]
     set tags {}
+    set flags {}
     set worst Inf
     set reload Inf
     while {[gets $file line] >= 0} {
         lassign [split $line ";"] _ name slack required actual from to type
         if {[string trim $name] ne "--"} { continue }
         set worst [expr {min($worst, $slack)}]
+        if {[regexp {^pulse_ref_mask\[([1-3])\]$} [string trim $from] _ bit]} {
+            if {$required != 4.0 || [string trim $type] ne "max"} {
+                error "$corner: unexpected pulse mask constraint: $line"
+            }
+            dict set flags $bit 1
+        }
         if {[string match {*initial_reload_ack_cdc_inst|*sample*} $to]} {
             if {$required != 4.0 || [string trim $type] ne "max"} {
                 error "$corner: unexpected reload tag constraint: $line"
@@ -50,6 +57,126 @@ proc check_net_delays {rate corner} {
         error "$corner: expected 128 constrained reload tag bits, got [dict size $tags]"
     }
     puts "$corner 128 reload tag bits: $reload ns minimum slack"
+    if {[dict size $flags] != 3} {
+        error "$corner: expected three constrained pulse mask bits, got [dict size $flags]"
+    }
+
+    # These are asynchronous clock groups. Check the physical delay,
+    # including any LUT(s), independent of the two clocks' relative phase.
+    set paths [get_path -from [get_registers {pulse_ref_mask[*]}] \
+                        -to [get_registers {pulse_mask_meta[*]}] -pairs_only -npaths 0]
+    set seen {}
+    foreach_in_collection path $paths {
+        set from [get_node_info -name [get_path_info -from $path]]
+        set to [get_node_info -name [get_path_info -to $path]]
+        if {![regexp {^pulse_ref_mask\[([1-3])\]$} $from _ bit] ||
+            $to ne [format {pulse_mask_meta[%d]} $bit]} {
+            error "$corner: unexpected pulse mask path: $from -> $to"
+        }
+        set delay [get_path_info -data_delay $path]
+        puts "$corner pulse mask $bit: $delay ns"
+        set worst [expr {min($worst, 4.000 - $delay)}]
+        dict set seen $bit 1
+    }
+    if {[dict size $seen] != 3} {
+        error "$corner: incomplete pulse mask path coverage"
+    }
+
+    # A two-flop request sync precedes the sample edge. Bound each full
+    # path including the force/XOR/mask LUT, leaving over 3 ns of the two
+    # 150 MHz periods for clock skew, tCO and setup.
+    set from_cfg [get_registers {*|combiner_qout|config_cdc|src_send_data[*]*}]
+    set to_inputs [get_registers {*|combiner_qout|y?[*]*}]
+    set paths [get_path -from $from_cfg -to $to_inputs -pairs_only -npaths 0]
+    set bits {}
+    set longest 0
+    foreach_in_collection path $paths {
+        set from [get_node_info -name [get_path_info -from $path]]
+        set to [get_node_info -name [get_path_info -to $path]]
+        if {![regexp {src_send_data\[([0-9]+)\]} $from _ idx] ||
+            ![regexp {\|y([1-4])\[([0-9]+)\]} $to _ bank bit] ||
+            $idx != 224 + 32*($bank - 1) + $bit || $bit >= 32} {
+            error "$corner: unexpected combiner mask path: $from -> $to"
+        }
+        dict set bits $idx 1
+        set longest [expr {max($longest, [get_path_info -data_delay $path])}]
+    }
+    if {[dict size $bits] != 128} {
+        error "$corner: incomplete combiner mask path coverage: [dict size $bits]"
+    }
+    puts "$corner 128 combiner masks: maximum $longest ns"
+    set worst [expr {min($worst, 10.000 - $longest)}]
+
+    set src [get_registers {*|counter_q|selector_cdc|src_send_data[*]*}]
+    set dst [get_registers {*|counter_q|d_groups[*]*}]
+    set paths [get_path -from $src -to $dst -pairs_only -npaths 0]
+    set bits {}
+    set longest 0
+    foreach_in_collection path $paths {
+        set from [get_node_info -name [get_path_info -from $path]]
+        set to [get_node_info -name [get_path_info -to $path]]
+        if {![regexp {src_send_data\[([0-9]+)\]} $from _ idx] ||
+            ![regexp {\|d_groups\[([0-9]+)\]} $to _ bank] ||
+            $idx >= 32 || $bank != $idx / 4} {
+            error "$corner: unexpected counter mask path: $from -> $to"
+        }
+        dict set bits $idx 1
+        set longest [expr {max($longest, [get_path_info -data_delay $path])}]
+    }
+    if {[dict size $bits] != 32} {
+        error "$corner: incomplete counter mask coverage: [dict size $bits]"
+    }
+    puts "$corner 32 counter masks: maximum $longest ns"
+    set worst [expr {min($worst, 10.000 - $longest)}]
+
+    # Each qualified gate captures ten control bits from the same
+    # two-flop request mailbox as the raw configuration.
+    set src [get_registers {*|static_cfg_cdc_inst|src_send_data[*]*}]
+    set dst [get_registers {*|st_interface_*|gate_enable_streamer*}]
+    set paths [get_path -from $src -to $dst -pairs_only -npaths 0]
+    set bits {}
+    set longest 0
+    foreach_in_collection path $paths {
+        set from [get_node_info -name [get_path_info -from $path]]
+        set to [get_node_info -name [get_path_info -to $path]]
+        if {![regexp {st_interface_([1-4])\|.*src_send_data\[([0-9]+)\]} $from _ bank idx] ||
+            ![regexp {st_interface_([1-4])\|gate_enable_streamer} $to _ sink] ||
+            $bank != $sink || $idx < 65 || $idx > 74} {
+            error "$corner: unexpected gate path: $from -> $to"
+        }
+        dict set bits $bank,$idx 1
+        set longest [expr {max($longest, [get_path_info -data_delay $path])}]
+    }
+    if {[dict size $bits] != 40} {
+        error "$corner: incomplete gate control path coverage: [dict size $bits]"
+    }
+    puts "$corner 40 gate controls: maximum $longest ns"
+    set worst [expr {min($worst, 10.000 - $longest)}]
+
+    set dst [get_registers {*|st_interface_*|alternate[*]* *|st_interface_*|sample_override* *|st_interface_*|raw_launch[*]* *|st_interface_*|crc_override[*]*}]
+    set paths [get_path -from $src -to $dst -pairs_only -npaths 0]
+    set bits {}
+    set longest 0
+    foreach_in_collection path $paths {
+        set from [get_node_info -name [get_path_info -from $path]]
+        set to [get_node_info -name [get_path_info -to $path]]
+        if {![regexp {st_interface_([1-4])\|.*src_send_data\[([0-9]+)\]} $from _ bank idx] ||
+            ![regexp {st_interface_([1-4])\|((alternate|sample_override|raw_launch|crc_override)\[([0-9]+)\])} $to _ sink role field bit] ||
+            $bank != $sink || $idx > 64 ||
+            ($field eq "sample_override" && ($idx != 0 || $bit >= 4)) ||
+            ($field eq "crc_override" && ($idx != 0 || $bit >= 4)) ||
+            ($field eq "alternate" && ($bit >= 32 || $idx != $bit + 1)) ||
+            ($field eq "raw_launch" && ($bit >= 32 || $idx != $bit + 33))} {
+            error "$corner: unexpected output configuration path: $from -> $to"
+        }
+        dict set bits $bank,$idx,$role 1
+        set longest [expr {max($longest, [get_path_info -data_delay $path])}]
+    }
+    if {[dict size $bits] != 4 * (2 * 32 + 4 + 4)} {
+        error "$corner: incomplete output configuration coverage: [dict size $bits]"
+    }
+    puts "$corner 288 output configuration paths: maximum $longest ns"
+    set worst [expr {min($worst, 10.000 - $longest)}]
     return $worst
 }
 

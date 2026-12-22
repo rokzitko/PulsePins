@@ -49,7 +49,6 @@ localparam [WIDTH_MODE-1:0] SEL1 = 4'd0, SEL2 = 4'd1, SEL3 = 4'd2, SEL4 = 4'd3, 
 `define B_FORCE4 20
 
 // true = put the value in valueo on the output port o instead of the computed value
-logic forceo;
 
 // true = use the value in value? instead of the value in the input port in?
 logic force1, force2, force3, force4;
@@ -73,32 +72,59 @@ logic [WIDTH-1:0] inverto, invert1, invert2, invert3, invert4; // inversion patt
 logic [WIDTH-1:0] masko, mask1, mask2, mask3, mask4;           // filter masks
 logic [WIDTH-1:0] valueo, value1, value2, value3, value4;      // override values
 
-localparam int CONFIG_W = 32 + 15*WIDTH;
+localparam int CONFIG_W = 32 + 11*WIDTH;
 localparam logic [CONFIG_W-1:0] CONFIG_RESET = {
-  {(5*WIDTH){1'b0}}, // values
-  {(5*WIDTH){1'b1}}, // masks
-  {(5*WIDTH){1'b0}}, // inversion patterns
-  28'b0, SEL1        // cfg
+  {WIDTH{1'b0}},     // output bias
+  {(3*WIDTH){1'b0}}, // SEL1 suppresses inputs 2 through 4
+  {(2*WIDTH){1'b1}}, // input 1 and logic masks
+  {(5*WIDTH){1'b0}}, // input biases and sum mask
+  22'b0, 1'b1, 5'b0, SEL1  // OR of the selected input
 };
 
 logic [CONFIG_W-1:0] config_clock;
-logic [CONFIG_W-1:0] config_clk;
+logic [CONFIG_W-1:0] config_next;
+// Preview only the input masks. Read every other field directly from
+// the committed mailbox register instead of registering it twice.
+localparam logic [CONFIG_W-1:0] INPUT_MASKS = {
+  {WIDTH{1'b0}}, {(4*WIDTH){1'b1}}, {(32+6*WIDTH){1'b0}}
+};
+wire [CONFIG_W-1:0] config_clk = config_next & ~INPUT_MASKS;
 logic [31:0] cfg_clk;
-logic [WIDTH-1:0] inverto_clk, invert1_clk, invert2_clk, invert3_clk, invert4_clk;
-logic [WIDTH-1:0] masko_clk, mask1_clk, mask2_clk, mask3_clk, mask4_clk;
-logic [WIDTH-1:0] valueo_clk, value1_clk, value2_clk, value3_clk, value4_clk;
+logic [WIDTH-1:0] sum_mask_clk, bias1_clk, bias2_clk, bias3_clk, bias4_clk;
+logic [WIDTH-1:0] logic_mask_clk, output_bias_clk;
 
-assign config_clock = {value4, value3, value2, value1, valueo,
-                       mask4, mask3, mask2, mask1, masko,
-                       invert4, invert3, invert2, invert1, inverto,
-                       cfg};
-assign {value4_clk, value3_clk, value2_clk, value1_clk, valueo_clk,
-        mask4_clk, mask3_clk, mask2_clk, mask1_clk, masko_clk,
-        invert4_clk, invert3_clk, invert2_clk, invert1_clk, inverto_clk,
-        cfg_clk} = config_clk;
+// Forcing turns the input into a constant. Send that constant combined
+// with the inversion pattern, leaving the Avalon readback registers intact.
+// SUM12 shares the four-input adder. These masks are consumed on the
+// commitment edge, so clearing operands 3 and 4 also covers live changes.
+wire pair_only = cfg[WIDTH_MODE-1:0] == SUM12;
+wire add_mode = pair_only || cfg[WIDTH_MODE-1:0] == SUM1234;
+// Let each direct mode use the OR path with just its input unmasked.
+// The mask preview makes this change atomic with the registered mode.
+wire direct = cfg[3:2] == 2'b00;
+// Two bits select zero, odd parity, even parity or majority.
+wire [7:0] collapsed_choice = {cfg[3:0] == DIFF12, cfg[3:0] == BLOCK16,
+                               cfg[3:0] == BLOCK8, 1'b0,
+                               cfg[3:0] == XNOR || cfg[3:0] == MAJ,
+                               cfg[3:0] == XOR || cfg[3:0] == MAJ,
+                               direct || cfg[3:0] == OR, cfg[3:0] == AND};
+assign config_clock = {cfg[`B_FORCEo] ? valueo : (inverto & masko),
+                       (pair_only || (direct && cfg[3:0] != SEL4)) ? {WIDTH{1'b0}} : mask4,
+                       (pair_only || (direct && cfg[3:0] != SEL3)) ? {WIDTH{1'b0}} : mask3,
+                       (direct && cfg[3:0] != SEL2) ? {WIDTH{1'b0}} : mask2,
+                       (direct && cfg[3:0] != SEL1) ? {WIDTH{1'b0}} : mask1,
+                       (!add_mode && !cfg[`B_FORCEo]) ? masko : {WIDTH{1'b0}},
+                       invert4 ^ (cfg[`B_FORCE4] ? value4 : '0),
+                       invert3 ^ (cfg[`B_FORCE3] ? value3 : '0),
+                       invert2 ^ (cfg[`B_FORCE2] ? value2 : '0),
+                       invert1 ^ (cfg[`B_FORCE1] ? value1 : '0),
+                       (add_mode && !cfg[`B_FORCEo]) ? masko : {WIDTH{1'b0}},
+                       cfg[31:16], collapsed_choice, 4'b0, cfg[3:0]};
+assign output_bias_clk = config_clk[CONFIG_W-1 -: WIDTH];
+assign {logic_mask_clk, bias4_clk, bias3_clk, bias2_clk, bias1_clk, sum_mask_clk,
+        cfg_clk} = config_clk[32+6*WIDTH-1:0];
 
 assign mode = cfg_clk[WIDTH_MODE-1:0];
-assign forceo = cfg_clk[`B_FORCEo];
 assign force1 = cfg_clk[`B_FORCE1];
 assign force2 = cfg_clk[`B_FORCE2];
 assign force3 = cfg_clk[`B_FORCE3];
@@ -106,7 +132,9 @@ assign force4 = cfg_clk[`B_FORCE4];
 
 cdc_bus_update #(
   .WIDTH(CONFIG_W),
-  .RESET_VALUE(CONFIG_RESET)
+  .RESET_VALUE(CONFIG_RESET),
+  .PRECOMMIT(1'b1),
+  .PRECOMMIT_MASK(INPUT_MASKS)
 ) config_cdc (
   .src_clk(clock_clk),
   .src_reset(reset_reset),
@@ -116,7 +144,7 @@ cdc_bus_update #(
   .dst_clk(clk),
   .dst_reset(clk_reset),
   .dst_accept(1'b1),
-  .dst_data(config_clk),
+  .dst_data(config_next),
   .dst_valid(),
   .dst_pending()
 );
@@ -240,29 +268,27 @@ always_ff @(posedge clock_clk) begin
   end
 end
 
-// Apply input forcing first, then inversion.
-logic [WIDTH-1:0] x1, x2, x3, x4;
+// The original input register used the old force/invert controls. Its
+// output saw the newly committed masks immediately after the same edge.
+// Register that exact combination, including during configuration writes.
+// Compute both control terms in parallel with the streamer's override.
+// The live input only needs a masked XOR before the register.
+wire [4*WIDTH-1:0] masks = config_next[32+6*WIDTH +: 4*WIDTH];
+(* keep *) wire [4*WIDTH-1:0] drive = masks & ~{{WIDTH{force4}}, {WIDTH{force3}},
+                                                {WIDTH{force2}}, {WIDTH{force1}}};
+(* keep *) wire [4*WIDTH-1:0] offset = masks & {bias4_clk, bias3_clk, bias2_clk, bias1_clk};
+(* preserve *) logic [WIDTH-1:0] y1, y2, y3, y4;
 
 always_ff @(posedge clk) begin
   if (clk_reset) begin
-    x1 <= '0;
-    x2 <= '0;
-    x3 <= '0;
-    x4 <= '0;
+    y1 <= '0;
+    y2 <= '0;
+    y3 <= '0;
+    y4 <= '0;
   end else begin
-    x1 <= (force1 ? value1_clk : in1) ^ invert1_clk;
-    x2 <= (force2 ? value2_clk : in2) ^ invert2_clk;
-    x3 <= (force3 ? value3_clk : in3) ^ invert3_clk;
-    x4 <= (force4 ? value4_clk : in4) ^ invert4_clk;
+    {y4, y3, y2, y1} <= ({in4, in3, in2, in1} & drive) ^ offset;
   end
 end
-
-// Apply input masks after forcing and inversion.
-logic [WIDTH-1:0] y1, y2, y3, y4;
-assign y1 = x1 & mask1_clk;
-assign y2 = x2 & mask2_clk;
-assign y3 = x3 & mask3_clk;
-assign y4 = x4 & mask4_clk;
 
 function automatic logic [31:0] majority4 (
  input logic [31:0] a,
@@ -277,33 +303,33 @@ majority4 = (a & b & c) |
             (b & c & d);
 endfunction
 
-logic [WIDTH-1:0] z;
-always_comb begin
-  unique case (mode)
-    SEL1:    z = y1;
-    SEL2:    z = y2;
-    SEL3:    z = y3;
-    SEL4:    z = y4;
-    AND:     z = y1 & y2 & y3 & y4;
-    OR:      z = y1 | y2 | y3 | y4;
-    XOR:     z = y1 ^ y2 ^ y3 ^ y4;
-    XNOR:    z = y1 ~^ y2 ~^ y3 ~^ y4;
-    MAJ:     z = majority4(y1, y2, y3, y4);
-    BLOCK8:  z = { y4[7:0], y3[7:0], y2[7:0], y1[7:0] };
-    BLOCK16: z = { y2[15:0], y1[15:0] };
-    SUM12:   z = y1+y2;
-    SUM1234: z = y1+y2+y3+y4;
-    DIFF12:  z = y1-y2;
-    default: z = 32'b0;
-  endcase
-end
+// Represent each four-input column as parity plus two equal-weight
+// carry bits. A population of 2 or 3 raises at_least_two; 4 raises both.
+wire [WIDTH-1:0] p12 = y1 ^ y2;
+wire [WIDTH-1:0] p34 = y3 ^ y4;
+wire [WIDTH-1:0] g12 = y1 & y2;
+wire [WIDTH-1:0] g34 = y3 & y4;
+wire [WIDTH-1:0] all_four = g12 & g34;
+wire [WIDTH-1:0] at_least_two = g12 | g34 | (p12 & p34);
+wire [WIDTH-1:0] parity = p12 ^ p34;
+(* keep *) wire [WIDTH-1:0] four_sum = parity + (at_least_two << 1) + (all_four << 1);
+wire [7:0] sel = cfg_clk[15:8];
+// Each column uses the four operands and two predecoded control bits.
+(* keep *) wire [WIDTH-1:0] extremes = ({WIDTH{sel[0]}} & all_four) |
+                                      ({WIDTH{sel[1]}} & (y1 | y2 | y3 | y4));
+(* keep *) wire [WIDTH-1:0] votes = sel[2] ? (sel[3] ? majority4(y1, y2, y3, y4) : parity) :
+                                           (sel[3] ? ~parity : '0);
+(* keep *) wire [WIDTH-1:0] other = ({WIDTH{sel[5]}} & {y4[7:0], y3[7:0], y2[7:0], y1[7:0]}) |
+                                   ({WIDTH{sel[6]}} & {y2[15:0], y1[15:0]}) |
+                                   ({WIDTH{sel[7]}} & (y1-y2));
 
-// Output forcing bypasses the normal output inversion/masking path.
+// Combine the bias and logic while the arithmetic carries propagate.
+(* keep *) wire [WIDTH-1:0] base = output_bias_clk ^ ((extremes | votes) & logic_mask_clk);
 always_ff @(posedge clk) begin
   if (clk_reset) begin
     o <= '0;
   end else begin
-    o <= (forceo ? valueo_clk : (z ^ inverto_clk) & masko_clk);
+    o <= base ^ (other & logic_mask_clk) ^ (four_sum & sum_mask_clk);
   end
 end
 

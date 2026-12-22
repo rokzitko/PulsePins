@@ -19,6 +19,12 @@ proc require_collection_size {label collection expected} {
   return $collection
 }
 
+# Only the external asynchronous assertion into pp_core_reset is untimed.
+# Time all stages of release, including every downstream recovery/removal.
+set CORE_RESET_ASYNC_PINS [require_collection_size CORE_RESET_ASYNC_PINS \
+  [get_pins -compatibility_mode -nocase -nowarn {*|reset_bridge_0|*|aclr *|reset_bridge_0|*|clrn}] 21]
+set_false_path -to $CORE_RESET_ASYNC_PINS
+
 # ---- ALTCLKCTRL (u_clkctrl) output clock node ----
 set STREAMER_MUX_OUT [require_collection_size STREAMER_MUX_OUT \
   [get_pins -nowarn {u_clkctrl|auto_generated|sd1|outclk}] 1]
@@ -78,6 +84,14 @@ set_net_delay -max 4.000 \
   -from [get_registers {*|initial_reload_ack_cdc_inst|src_send_data[*]*}] \
   -to $RELOAD_TAG_SAMPLES
 
+# The 10/100/1000 ms flags travel with a common 1 ms strobe. The mask
+# must settle at the first register by the second core sampling edge.
+# Reset can insert a LUT before the sample register. Constrain the launch
+# nets here and check the complete register paths in check_runtime.tcl.
+set PULSE_FLAGS [require_collection_size PULSE_FLAGS [get_registers {pulse_ref_mask[*]}] 3]
+set PULSE_SAMPLES [require_collection_size PULSE_SAMPLES [get_registers {pulse_mask_meta[*]}] 3]
+set_net_delay -max 4.000 -from $PULSE_FLAGS
+
 # Apply a skew-aware hold margin only to the 32 PPS data paths
 # from the timestamp adapter to the FIFO M10K input registers.
 set PPS_FIFO_DATA [require_collection_size PPS_FIFO_DATA \
@@ -93,6 +107,21 @@ set SIGA_FIFO_CAPTURE [require_collection_size SIGA_FIFO_CAPTURE \
   [get_keepers -nowarn {*|fifo_ts_siga|*|FIFOram|*~porta_datain_reg*}] 32]
 set_min_delay -from $SIGA_FIFO_DATA -to $SIGA_FIFO_CAPTURE 0.100
 
+# Only the payload of each registered Avalon FIFO write needs the margin.
+# Include both TimeQuest names of each port A input after RAM packing.
+foreach ch {1 2 3 4} {
+  set payload_names {}
+  for {set bit 0} {$bit < 32} {incr bit} {
+    lappend payload_names [format {*|mm_interconnect_4|agent_pipeline_%03d|core|data1[%d]} [expr {2*$ch}] $bit]
+  }
+  set payload [require_collection_size FIFO_${ch}_PAYLOAD [get_registers -nowarn $payload_names] 32]
+  set ram_path "*|fifo_$ch|*|FIFOram|*"
+  set ram_data [get_keepers -nowarn [list "${ram_path}~porta_datain_reg*" "${ram_path}~PORT_A_DATA_IN_*"]]
+  if {[get_collection_size $ram_data] ni {32 64}} {
+    error "Unexpected FIFO $ch write payload endpoints"
+  }
+  set_min_delay -from $payload -to $ram_data 0.100
+}
 
 # Board/user/HPS peripheral ports below have no single board-level setup/hold
 # contract to the FPGA timing clocks. Internal paths are still timed after the

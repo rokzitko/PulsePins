@@ -69,8 +69,9 @@ playback-matrix:
 runtime-matrix:
 	$(MAKE) --keep-going timing-matrix playback-matrix
 
-${SOPC}: ${QSYSIN} ${IPSOURCE} $(wildcard *_hw.tcl)
+${SOPC}: ${QSYSIN} ${IPSOURCE} $(wildcard *_hw.tcl) scripts/prepare_dma.py
 	bash -o pipefail -c '${QSYS} --synthesis=VERILOG ${QSYSIN} 2>&1 | tee build-log-qsys'
+	python3 scripts/prepare_dma.py || { $(RM) $@; exit 1; }
 
 ${SOF}: ${SOPC} ${SOURCE} ${PREFIX}.qsf ${PREFIX}.tcl ${PREFIX}.sdc scripts/check_quartus_timing.py
 	bash -o pipefail -c '${QSH} --flow compile ${QPF} 2>&1 | tee build-log-compile'

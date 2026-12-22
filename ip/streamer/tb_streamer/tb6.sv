@@ -30,13 +30,14 @@ reg input_valid;
 wire input_ready;
 
 wire [WIDTH_DATA-1:0] initial_value = 0;
+wire wr_last = dut.fifo0.read_fire && dut.fifo0.is_last && !dut.fifo0.done;
 
 always @(posedge clk) begin
   $strobe("t=%8.3f q_p=%b q_m=%b used=%d fifo_empty=%b state=%d armed=%b activated=%b used_o=%d q=%h valid=%b wr_last=%b done=%b qout=%h qout_valid=%b",
     $realtime,
     dut.ct0.q_pattern, dut.ct0.q_mask, dut.ct0.used, dut.ct0.fifo_empty, dut.ct0.state,
     dut.trigger_armed, dut.trigger_activated, dut.fifo0.used,
-    dut.fifo0.q, dut.fifo0.valid, dut.fifo0.wr_last,
+    dut.fifo0.q, dut.fifo0.valid, wr_last,
     dut.done,
     dut.fifo0.qout, dut.fifo0.qout_valid
 );

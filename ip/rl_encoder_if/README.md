@@ -26,6 +26,10 @@ This subsystem is mainly used for:
 
 ## Programming model
 
+The read strobe captures the address and all three status words. Consecutive
+reads return one word per edge, and the last read word is held during idle
+cycles. The Avalon read latency and register map are unchanged.
+
 `rl_encoder_if.sv` exposes:
 
 - Avalon-ST output carrying encoded `{control=0, counter, data}` elements

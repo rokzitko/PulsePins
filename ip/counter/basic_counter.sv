@@ -47,24 +47,43 @@ logic [width_ctr-1:0] ctr_total_r, ctr_l_r, ctr_h_r, ctr_lh_r, ctr_hl_r;
 logic first;  // first=1 after reset, before reading the first value
 logic d_prev; // previous value
 
+// Isolate the channel mux from the wide counters. Forward the last sample
+// to the snapshot so a latch still sees exactly the pre-edge counts.
+(* preserve *) logic step_l, step_h, step_lh, step_hl;
+logic [width_ctr-1:0] base_l, base_h, base_lh, base_hl;
+assign ctr_l  = base_l  + width_ctr'(step_l);
+assign ctr_h  = base_h  + width_ctr'(step_h);
+assign ctr_lh = base_lh + width_ctr'(step_lh);
+assign ctr_hl = base_hl + width_ctr'(step_hl);
+
+always_ff @(posedge d_clk) begin
+  if (d_reset) begin
+    {step_l, step_h, step_lh, step_hl} <= '0;
+    {base_l, base_h, base_lh, base_hl} <= '0;
+  end else begin
+    step_l <= d_valid && !d;
+    step_h <= d_valid && d;
+    step_lh <= d_valid && !first && d && !d_prev;
+    step_hl <= d_valid && !first && !d && d_prev;
+    {base_l, base_h, base_lh, base_hl} <= {ctr_l, ctr_h, ctr_lh, ctr_hl};
+  end
+end
+
+// Saturation is reached on a valid sample at ...fe, and is sticky at
+// ...ff. Detect the last pair in parallel with the increment.
+(* preserve *) logic saturated;
 always_ff @(posedge d_clk) begin
   if (d_reset) begin
     ctr_total <= 0;
-    ctr_l <= 0;
-    ctr_h <= 0;
-    ctr_lh <= 0;
-    ctr_hl <= 0;
+    saturated <= 0;
     first <= 1'b1;
     d_prev <= 0;
   end else if (d_valid) begin
     // Sampling is qualified by `d_valid` so the block can measure meaningful activity
     // rather than raw clock cycles in invalid/idle regions.
-    if (ctr_total != {width_ctr{1'b1}}) // saturate counter (overflow will also be asserted)
+    saturated <= &ctr_total[width_ctr-1:1];
+    if (!saturated)
       ctr_total <= ctr_total+1;
-    if (!d) ctr_l <= ctr_l+1;
-    if (d) ctr_h <= ctr_h+1;
-    if (!first && d && !d_prev) ctr_lh <= ctr_lh+1;
-    if (!first && !d && d_prev) ctr_hl <= ctr_hl+1;
     first <= 1'b0;
     d_prev <= d;
   end
@@ -75,7 +94,7 @@ logic overflow_d;
 always_ff @(posedge d_clk) begin
   if (d_reset)
     overflow_d <= 0;
-  else if (d_valid && ctr_total == {width_ctr{1'b1}})
+  else if (d_valid && saturated)
     overflow_d <= 1;
 end
 
@@ -95,6 +114,7 @@ assign {ctr_hl_r, ctr_lh_r, ctr_h_r, ctr_l_r, ctr_total_r} = snapshot_clk;
 
 cdc_bus_update #(
   .WIDTH(SNAPSHOT_W),
+  .BANKED(1'b1),
   .RESET_VALUE('0)
 ) snapshot_cdc (
   .src_clk(d_clk),

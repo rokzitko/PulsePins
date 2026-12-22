@@ -59,7 +59,11 @@ module streamer
  output wire input_fifo_overflow_in,
  output wire input_fifo_overflow_out,
 
- output wire stream_active                  // high after triggering until terminator/reset, even if stopped
+ output wire stream_active,                 // high after triggering until terminator/reset, even if stopped
+ output wire [WIDTH_DATA-1:0] sample_data,  // most recently written FIFO word
+ output wire [WIDTH_DATA-1:0] write_data,   // head on the upcoming write
+ output wire sample_write,                  // load write_data on this edge
+ output wire initial_slot                   // use initial value if no write
 );
 
 logic full_i;                // throttling
@@ -110,8 +114,14 @@ assign in_valid_chain = ~empty_i && is_trigger; // trigger element available in 
 logic rdreq_rl_decoder;                  // request for a new element from RL decoder
 logic rdreq_chain_trigger;
 logic trigger_fifo_full;
+wire decoder_ready;
 assign rdreq_chain_trigger = in_valid_chain && !trigger_fifo_full; // pop only when the trigger FIFO can accept the element
-assign rdreq_i = rdreq_rl_decoder | rdreq_chain_trigger; // decoder and trigger path can both throttle input FIFO consumption
+assign rdreq_i = !empty_i && (is_trigger ? !trigger_fifo_full : decoder_ready);
+// synthesis translate_off
+always_ff @(posedge clk) if (!reset)
+  assert(rdreq_i === (rdreq_rl_decoder | rdreq_chain_trigger))
+    else $fatal(1, "Queue consumed a different tuple than the decoder or trigger");
+// synthesis translate_on
 
 logic [WIDTH_CONTROL-1:0]  out_control;
 logic [WIDTH_DATA-1:0]     out_data;
@@ -133,6 +143,7 @@ rl_decoder rl0 (
     .in_counter(counter),
     .in_valid(in_valid_data),
     .in_rdreq(rdreq_rl_decoder),
+    .in_ready(decoder_ready),
     .in_opmode(in_opmode),
 
     .initial_data(initial_value),
@@ -170,6 +181,7 @@ output_fifo fifo0 (
     .qout(qout_fifo),
     .qout_valid(qout_valid),
     .qout_written(qout_written),
+    .write_data(write_data),
     .rdreq(rdreq),
     .rdclk(streamer_clk),
     .rdrst(streamer_rst),
@@ -186,9 +198,12 @@ output_fifo fifo0 (
 
 // Output advancement happens in the streamer clock domain only after the trigger has
 // activated and the effective gate is open.
-assign rdreq = trigger_activated && gate_enable;
+wire trigger_o;
+(* keep *) wire permit_read = !terminal_seen && (!stop_on_buffer_error || !buffer_error) &&
+                              !stop && gate_enable;
+assign rdreq = trigger_o && permit_read;
 
-logic trigger_latch;
+(* preserve *) logic trigger_latch;
 always_ff @(posedge streamer_clk) begin
   if (streamer_rst) begin
     trigger_latch <= 0;
@@ -198,8 +213,15 @@ always_ff @(posedge streamer_clk) begin
 end
 
 assign qout = trigger_latch ? qout_fifo : initial_value_streamer;
-
-wire trigger_o;
+assign sample_write = qout_written;
+assign initial_slot = streamer_rst || !trigger_latch;
+// qout_valid implies qout_written on the preceding edge. That edge
+// also sets trigger_latch, so valid-only consumers can skip the idle mux.
+assign sample_data = qout_fifo;
+// synthesis translate_off
+always_ff @(posedge streamer_clk) if (qout_valid)
+  assert(trigger_latch && sample_data === qout) else $fatal(1, "Valid sample bypass mismatch");
+// synthesis translate_on
 
 logic retrig;
 assign retrig = retrig_requested && trigger_o;

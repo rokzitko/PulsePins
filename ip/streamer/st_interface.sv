@@ -107,6 +107,9 @@ localparam int INIT_RELOAD_SEQ_W = 32;
 localparam int STATIC_CFG_W = INIT_RELOAD_SEQ_W + 1 + WIDTH_TRIGGER + 1 + 1 + WIDTH_DATA + WIDTH_DATA + 1;
 logic [STATIC_CFG_W-1:0] static_cfg_clk;
 logic [STATIC_CFG_W-1:0] static_cfg_streamer;
+logic [STATIC_CFG_W-1:0] static_cfg_next;
+logic [STATIC_CFG_W-1:0] static_cfg_offer;
+logic static_cfg_accept;
 logic static_cfg_update;
 logic static_cfg_commit_streamer;
 logic [INIT_RELOAD_SEQ_W-1:0] initial_reload_seq_clk;
@@ -141,22 +144,62 @@ logic stop_streamer;
 logic trigger_enable_streamer;
 logic trigger_force_streamer;
 logic trigger_reset_streamer;
-logic [WIDTH_TRIGGER-1:0] trigger_in_streamer;
-logic gate_in_streamer;
+(* preserve *) logic [WIDTH_TRIGGER-1:0] trigger_in_streamer;
+(* preserve *) logic gate_in_streamer;
+logic [WIDTH_TRIGGER-1:0] trigger_sync2;
+logic gate_sync2;
 
 assign trigger_enable_streamer = trigger_enable_int_streamer | trigger_enable_ext_streamer;
 assign trigger_force_streamer  = trigger_force_int_streamer  | trigger_force_ext_streamer;
 assign trigger_reset_streamer  = trigger_reset_int_streamer  | trigger_reset_ext_streamer;
 
 logic gate_signal_streamer;
-logic gate_enable_streamer;
+(* preserve *) logic gate_enable_streamer;
 logic gate_signal;
 logic gate_enable;
 assign gate_signal_streamer = (gate_in_en_streamer ? gate_in_streamer : 1'b0) |
                               |(gate_mask_streamer & trigger_in_streamer);
-assign gate_enable_streamer = (gating_streamer ? gate_signal_streamer : 1'b1);
 assign gate_signal = gate_signal_streamer;
 assign gate_enable = gate_enable_streamer;
+
+// Keep two dedicated synchronizer flops, then register both the raw pins
+// and their qualified result on the original third sampling edge. Use
+// the mask committing on this edge, even if a trigger fires alongside it.
+localparam int GATE_BASE = 2*WIDTH_DATA + 1;
+assign static_cfg_next = static_cfg_accept ? static_cfg_offer : static_cfg_streamer;
+// Compute both qualifications while the trigger state resolves. Only a
+// single final select depends on idle, even if a pending request exists.
+function automatic logic gate_for(input logic [WIDTH_TRIGGER+1:0] control,
+                                  input logic reset_pin, gate_pin,
+                                  input logic [WIDTH_TRIGGER-1:0] triggers);
+  gate_for = !control[0] || (!reset_pin &&
+             ((control[1] && gate_pin) || |(control[WIDTH_TRIGGER+1:2] & triggers)));
+endfunction
+(* keep *) wire offered_gate = gate_for(static_cfg_offer[GATE_BASE +: WIDTH_TRIGGER+2],
+                                        streamer_reset, gate_sync2, trigger_sync2);
+(* keep *) wire current_gate = gate_for(static_cfg_streamer[GATE_BASE +: WIDTH_TRIGGER+2],
+                                        streamer_reset, gate_sync2, trigger_sync2);
+always_ff @(posedge streamer_clk) begin
+  if (streamer_reset) begin
+    trigger_in_streamer <= '0;
+    gate_in_streamer <= 1'b0;
+  end else begin
+    trigger_in_streamer <= trigger_sync2;
+    gate_in_streamer <= gate_sync2;
+  end
+  if (streamer_global_reset) begin
+    static_cfg_streamer <= '0;
+    gate_enable_streamer <= 1'b1;
+  end else begin
+    static_cfg_streamer <= static_cfg_next;
+    gate_enable_streamer <= static_cfg_accept ? offered_gate : current_gate;
+  end
+end
+// synthesis translate_off
+always_ff @(posedge streamer_clk) if (!streamer_global_reset)
+  assert(gate_enable_streamer === (!gating_streamer || gate_signal_streamer))
+    else $fatal(1, "Gate qualification shifted a cycle");
+// synthesis translate_on
 
 logic trigger_armed_streamer;
 logic trigger_activated_streamer;
@@ -166,8 +209,9 @@ logic buffer_error_streamer;
 logic streamer_idle;
 
 assign streamer_idle = !trigger_armed_streamer && !stream_active_streamer;
+assign static_cfg_accept = streamer_reset || streamer_idle;
 
-logic streamer_idle_clk;
+logic streamer_idle_sync2;
 // Check the held acknowledgement one clock ahead of its valid pulse. A write
 // on the sampling edge supersedes the returning tag, even on counter wrap.
 wire write_initial = avs_s0_write && (st_if_w_t'(avs_s0_address) == INIT_VAL);
@@ -176,14 +220,27 @@ always_ff @(posedge clk)
 
 wire initial_reload = initial_reload_ack_valid_clk && initial_reload_ack_match_clk;
 logic initial_reload_pending;
-wire block_input_for_initial_reload = initial_reload_pending && streamer_idle_clk;
+// Qualify the idle indication on its original third edge, before driving
+// the return path through the ST adapters, mux and DMA output FIFO.
+wire pending_next = write_initial || (initial_reload_pending && !initial_reload);
+(* preserve *) logic input_hold;
+always_ff @(posedge clk) begin
+  if (reset) begin
+    initial_reload_pending <= 1'b0;
+    input_hold <= 1'b0;
+  end else begin
+    initial_reload_pending <= pending_next;
+    input_hold <= pending_next && streamer_idle_sync2;
+  end
+end
+wire block_input_for_initial_reload = input_hold;
 
 assign asi_valid_streamer = asi_valid && !block_input_for_initial_reload;
 assign asi_ready = asi_ready_streamer && !block_input_for_initial_reload;
 
-cdc_bit_sync sync_streamer_idle_to_clk (
+cdc_bit_sync #(.STAGES(2)) sync_streamer_idle_to_clk (
   .dst_clk(clk), .dst_reset(reset),
-  .async_in(streamer_idle), .sync_out(streamer_idle_clk)
+  .async_in(streamer_idle), .sync_out(streamer_idle_sync2)
 );
 
 always_ff @(posedge streamer_clk) begin
@@ -191,11 +248,12 @@ always_ff @(posedge streamer_clk) begin
     initial_reload_ack_seq_streamer <= '0;
     initial_reload_ack_update_streamer <= 1'b0;
   end else begin
-    initial_reload_ack_update_streamer <= 1'b0;
-    if (static_cfg_commit_streamer && (initial_reload_seq_streamer != initial_reload_ack_seq_streamer)) begin
+    // Sample every commit. Only the single acknowledgement strobe needs
+    // the tag comparison; equal tags already hold the same value.
+    initial_reload_ack_update_streamer <= static_cfg_commit_streamer &&
+                                          (initial_reload_seq_streamer != initial_reload_ack_seq_streamer);
+    if (static_cfg_commit_streamer)
       initial_reload_ack_seq_streamer <= initial_reload_seq_streamer;
-      initial_reload_ack_update_streamer <= 1'b1;
-    end
   end
 end
 
@@ -217,6 +275,8 @@ logic input_fifo_overflow_out;
 
 cdc_bus_update #(
   .WIDTH(STATIC_CFG_W),
+  .NEXT_VALUE(1'b1),
+  .OFFER(1'b1),
   .RESET_VALUE('0)
 ) static_cfg_cdc_inst (
   .src_clk(clk),
@@ -226,8 +286,8 @@ cdc_bus_update #(
   .src_busy(),
   .dst_clk(streamer_clk),
   .dst_reset(streamer_global_reset),
-  .dst_accept(streamer_reset || streamer_idle),
-  .dst_data(static_cfg_streamer),
+  .dst_accept(static_cfg_accept),
+  .dst_data(static_cfg_offer),
   .dst_valid(static_cfg_commit_streamer),
   .dst_pending()
 );
@@ -265,17 +325,17 @@ cdc_bit_sync sync_trigger_reset_int (
   .async_in(trigger_reset_int), .sync_out(trigger_reset_int_streamer)
 );
 
-cdc_bit_sync sync_trigger_enable_ext (
+cdc_level_sample sync_trigger_enable_ext (
   .dst_clk(streamer_clk), .dst_reset(streamer_reset),
   .async_in(trigger_enable_ext), .sync_out(trigger_enable_ext_streamer)
 );
 
-cdc_bit_sync sync_trigger_force_ext (
+cdc_level_sample sync_trigger_force_ext (
   .dst_clk(streamer_clk), .dst_reset(streamer_reset),
   .async_in(trigger_force_ext), .sync_out(trigger_force_ext_streamer)
 );
 
-cdc_bit_sync sync_trigger_reset_ext (
+cdc_level_sample sync_trigger_reset_ext (
   .dst_clk(streamer_clk), .dst_reset(streamer_reset),
   .async_in(trigger_reset_ext), .sync_out(trigger_reset_ext_streamer)
 );
@@ -285,21 +345,24 @@ cdc_bit_sync sync_stop (
   .async_in(stop), .sync_out(stop_streamer)
 );
 
-cdc_bit_sync sync_gate_in (
+cdc_bit_sync #(.STAGES(2)) sync_gate_in (
   .dst_clk(streamer_clk), .dst_reset(streamer_reset),
-  .async_in(gate_in), .sync_out(gate_in_streamer)
+  .async_in(gate_in), .sync_out(gate_sync2)
 );
 
 genvar trigger_sync_i;
 generate
   for (trigger_sync_i = 0; trigger_sync_i < WIDTH_TRIGGER; trigger_sync_i++) begin : gen_trigger_in_sync
-    cdc_bit_sync sync_trigger_in (
+    cdc_bit_sync #(.STAGES(2)) sync_trigger_in (
       .dst_clk(streamer_clk), .dst_reset(streamer_reset),
-      .async_in(trigger_in[trigger_sync_i]), .sync_out(trigger_in_streamer[trigger_sync_i])
+      .async_in(trigger_in[trigger_sync_i]), .sync_out(trigger_sync2[trigger_sync_i])
     );
   end
 endgenerate
 
+wire [WIDTH_DATA-1:0] sample_data;
+wire [WIDTH_DATA-1:0] write_data;
+wire sample_write, initial_slot;
 streamer st0 (
 .clk(clk),
 .reset(reset_or_reset_streamer), // system-wide reset or internal forced reset
@@ -312,6 +375,10 @@ streamer st0 (
 .initial_reload(initial_reload),
 .initial_value_streamer(initial_value_streamer),
 .qout(qout_streamer),
+.sample_data(sample_data),
+.write_data(write_data),
+.sample_write(sample_write),
+.initial_slot(initial_slot),
 .qout_valid(qout_valid),
 .strobe(qout_strobe),
 .strobe_enable(strobe_enable),
@@ -341,11 +408,29 @@ logic [31:0] data_in;
 logic [31:0] crc_out;
 logic        crc_valid;
 
+// Duplicate only the select bit on the same configuration commit. Keep
+// the CRC input separate from the copies that feed the output combiner.
+localparam int CRC_BYTES = (WIDTH_DATA+7)/8;
+(* preserve, dont_merge *) logic [CRC_BYTES-1:0] crc_override;
+wire [WIDTH_DATA-1:0] crc_input;
+always_ff @(posedge streamer_clk) begin
+  if (streamer_global_reset)
+    crc_override <= '0;
+  else
+    crc_override <= {CRC_BYTES{static_cfg_next[0]}};
+end
+genvar crc_bit;
+generate
+  for (crc_bit = 0; crc_bit < WIDTH_DATA; crc_bit++) begin : gen_crc
+    assign crc_input[crc_bit] = crc_override[crc_bit/8] ? qout_override_streamer[crc_bit] : sample_data[crc_bit];
+  end
+endgenerate
+
 crc32 crc32_inst (
  .clk(streamer_clk),
  .reset(streamer_reset),
  .data_en(qout_valid),
- .data_in(qout),
+ .data_in(crc_input),
  .crc_out(crc_out),
  .crc_valid(crc_valid)
 );
@@ -424,7 +509,6 @@ always_ff @(posedge clk) begin
     gate_mask <= 0;
     stop_on_buffer_error <= 0;
     initial_reload_seq_clk <= '0;
-    initial_reload_pending <= 0;
     static_cfg_update <= 0;
   end else begin
     static_cfg_update <= avs_s0_write &&
@@ -432,10 +516,6 @@ always_ff @(posedge clk) begin
        (st_if_w_t'(avs_s0_address) == INIT_VAL) ||
        (st_if_w_t'(avs_s0_address) == QOUT_OVERRIDE) ||
        (st_if_w_t'(avs_s0_address) == GATING_W));
-
-    if (initial_reload) begin
-      initial_reload_pending <= 1'b0;
-    end
 
     if (avs_s0_write) begin
       // Control writes intentionally stay in the Avalon/control clock domain; streamer_clk
@@ -445,7 +525,6 @@ always_ff @(posedge clk) begin
         INIT_VAL: begin
           initial_value[WIDTH_AVS-1:0] <= avs_s0_writedata;
           initial_reload_seq_clk <= initial_reload_seq_clk + 1'b1;
-          initial_reload_pending <= 1'b1;
         end
         QOUT_OVERRIDE: qout_override[WIDTH_AVS-1:0] <= avs_s0_writedata;
         GATING_W:      {gate_mask, gate_in_en, gating} <= avs_s0_writedata[WIDTH_TRIGGER+2-1:0];
@@ -487,7 +566,41 @@ always_ff @(posedge clk) begin
   end
 end
 
-assign qout = (qout_select_streamer ? qout_override_streamer : qout_streamer);
+// Follow the initial value until the first write. Thereafter keep the
+// last FIFO sample, even while the pins are overridden. Only the static
+// override selection remains between this register and the combiner.
+(* preserve *) logic [WIDTH_DATA-1:0] raw_launch;
+(* preserve *) logic [WIDTH_DATA-1:0] alternate;
+// Local copies keep a single enable from driving the entire output word,
+// its instrument snapshots and the combiner across the device.
+localparam int SELECTS = (WIDTH_DATA+7)/8;
+(* preserve, dont_merge *) logic [SELECTS-1:0] sample_override;
+always_ff @(posedge streamer_clk) begin
+  if (sample_write)
+    raw_launch <= write_data;
+  else if (initial_slot)
+    raw_launch <= streamer_global_reset ? '0 : static_cfg_next[1+WIDTH_DATA +: WIDTH_DATA];
+  if (streamer_global_reset) begin
+    alternate <= '0;
+    sample_override <= '0;
+  end else begin
+    alternate <= static_cfg_next[1 +: WIDTH_DATA];
+    sample_override <= {SELECTS{static_cfg_next[0]}};
+  end
+end
+genvar sample_bit;
+generate
+  for (sample_bit = 0; sample_bit < WIDTH_DATA; sample_bit++) begin : gen_qout
+    assign qout[sample_bit] = sample_override[sample_bit/8] ? alternate[sample_bit] : raw_launch[sample_bit];
+  end
+endgenerate
+// synthesis translate_off
+always_ff @(posedge streamer_clk) if (!streamer_global_reset) begin
+  assert(raw_launch === qout_streamer) else $fatal(1, "Raw launch diverged from FIFO or initial value");
+  assert(qout === (qout_select_streamer ? qout_override_streamer : qout_streamer))
+    else $fatal(1, "Output selection changed on the launch edge");
+end
+// synthesis translate_on
 
 endmodule
 

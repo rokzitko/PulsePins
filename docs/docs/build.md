@@ -42,6 +42,71 @@ That target runs C++, documentation, and Python checks without running the FPGA 
 
 ### FPGA hardware build
 
+The experimental DMA build registers burst selection alongside the mSGDMA
+length and address counters. Use `make hps_0.h` to generate the system before
+simulation or fitting. After a manual Platform Designer regeneration, run
+`python3 scripts/prepare_dma.py` once on fresh generated sources. The helper
+checks the exact Quartus 24.1 modules and configured parameters, and rejects
+unknown versions. The 256-beat boundary rule, address progression and transfer
+length range are the same as in the original full-word reader. The pending
+read count compresses posted words and a simultaneous return before one
+11-bit addition. Throttling still uses the updated count on the same edge.
+The reader tracks zero remaining bytes alongside the original length
+register, accounting separately for a single-word prefix, a full block
+and a short final burst. Completion and descriptor acceptance retain
+their original cycles, including reset and flush.
+The 1024-word DMA output buffer prefetches into four rotating slots inside
+that capacity. An accepted write takes three edges to become visible in
+an empty queue. Downstream stalls now stop the local head without driving
+the M10K read address or the memory output enable.
+
+The same preparation step binds the full 128-bit HPS AXI3 pipeline to
+`ip/pp_response_bridge/pp_host_bus.sv` after checking the generated
+interconnect and router. The original fabric is saved with a `.v.vendor`
+suffix. The independent read and write sequencers serialize beats within
+each direction, so a busy FIFO can still coexist with reads on other
+branches. Peripheral commands use byte addresses and 32-bit subwords.
+Descriptor writes use the original 128-bit port and all 16 byte enables.
+On the four ordinary branches the write response waits for the downstream
+completion, including the last enabled word in a burst. The descriptor
+slave completes on acceptance. This trades more host cycles for simpler
+routing and leaves the DMA payload path separate.
+
+Each ordinary branch has a single registered command slot. The bridge
+holds address, enables and data stable until the slave accepts the
+command and stalls the upstream port while occupied. The sequencer
+waits for the separate response before issuing another command there.
+This also serializes target changes on that branch. The preparation
+step checks the sequencer, bridge and generated components before setting
+`ENFORCE_ORDER=0` on those four traffic limiters. Their destination
+comparison cannot stall a valid command when only one can be outstanding.
+Recheck this property before changing the number of owners or in-flight
+commands. The response pipeline and its backpressure remain in use.
+
+The 32-bit lightweight HPS pipeline uses `pp_light_bus.sv` behind the same
+AXI3 channel buffers. The sequencers retain one burst per direction and
+arbitrate only for the same peripheral. PIO and system ID reads have one
+wait cycle. The ADC uses its wait request, and the PLL read response is
+captured on data valid. The address map, peripheral widths, and default
+route through the PLL bridge follow the checked 24.1 router.
+
+The generated 13.1 burst converters compare uncompressed lengths before
+decrement and calculate the final segment in parallel with the byte-count
+mux. The packet boundaries, data, wrap rules and backpressure are preserved.
+The two HPS SDRAM adapters have an all-ones constant input wrap field.
+Their segment length uses the reset or disabled distance case without a
+second address subtraction. The address update itself remains intact.
+
+The two-channel 32-to-96-bit Avalon-ST packer tracks accepted words
+modulo three per channel. A registered flag identifies the input slot
+that needs the next output slot. Each source retains two partial words
+across switches. The input and output slots preserve the generated
+handshake, word order and two-cycle reset initialization.
+
+The CPU FIFO source adapter computes its push-only full flag in parallel
+with downstream ready. A simultaneous transfer retains the original fill
+level and the adapter still reloads its synchronous RAM after the last word.
+
 The FPGA build depends on:
 
 * top-level project files at the repository root
