@@ -53,6 +53,10 @@ preprocessor dut(
 .dout_ready
 );
 
+wire cov_valid = din_valid, cov_ready = din_ready, cov_output = dout_valid;
+wire cov_output_ready = dout_ready, cov_active = dut.active, cov_infinite = dut.infinite;
+`include "scenarios.svh"
+
 // FIFO accepts everything; we don't simulate output throttling in this test
 initial begin
   dout_ready <= 1;
@@ -151,7 +155,4 @@ initial begin
   $finish;
 end
 
-wire cov_valid = din_valid, cov_ready = din_ready, cov_output = dout_valid;
-wire cov_output_ready = dout_ready, cov_active = dut.active, cov_infinite = dut.infinite;
-`include "scenarios.svh"
 endmodule: tb_pre_3

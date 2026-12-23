@@ -73,13 +73,17 @@ The key member functions are:
 * `check_fill_status`: print FIFO status/debug information
 * `read`: read one encoded element
 * `read_all`: dump the captured stream until timeout or external termination
+* `capture_sequence`: collect the completed runs until the capture deadline
 * `check`: compare the captured stream against a reference `Sequence`
+* `last_end`: report how the last operation ended (`complete`, `first_timeout`, `idle_timeout`, `total_timeout`, or `failure`)
 
 Captured deterministic waveforms can also be turned into VCD files through the `Sequence` export path in [`c++/sequence.hh`]({{ source_file("c++/sequence.hh") }}).
 
 At the CLI level, `ppread` can save captures as canonical PulsePins text sequences, VCD projections of the qualified runs, or current-build `.ppbin` snapshots. See [Representation fidelity](sequence_format.md#representation-fidelity) for the boundaries of each export.
 
-The `check` function returns true if no errors are detected. A timeout argument can be provided; if no new elements are received during the specified interval, an exception is raised. Higher-level playback tools use conservative defaults when no timeout is provided: 2 s waiting for the first readback element and 2 s for later idle gaps. An exception is also raised if the reference sequence is exhausted and a new element is received from the encoder. A report is produced when the check completes, including the number and ratio of errors plus the difference in encoded size and effective output length.
+`check` returns false for a mismatch, an unexpected extra run, or a deadline reached while waiting for expected data. `last_operation_timed_out()` distinguishes a timeout from a comparison failure. A deadline ends `read_all` or `capture_sequence` normally. All three operations raise `ReadbackOverflow` on data loss and propagate unexpected read failures. The shared playback defaults are 2 s for the first element and 2 s for subsequent idle gaps.
+
+The comparison reference contains only qualified BITLOAD runs and an optional final record. The host applies each nonzero update once, including updates from replay, and tracks no-strobe changes for subsequent operations. A no-strobe interval or retrigger breaks a run. Equal values on either side remain separate. A continuous run longer than `0xffffffff` samples is split into full counts and a remainder, as in the encoder.
 
 ## Readback of external signals
 

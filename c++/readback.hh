@@ -101,6 +101,13 @@ public:
   }
 };
 
+class ReadbackOverflow : public ReadbackException {
+public:
+  ReadbackOverflow() : ReadbackException("Readback overflow detected; capture is incomplete.") {}
+};
+
+enum class ReadbackEnd { complete, first_timeout, idle_timeout, total_timeout, failure };
+
 struct ReadbackTimeoutPolicy {
   double first_element_timeout_s = 0.0;
   double idle_timeout_s = 0.0;
@@ -112,11 +119,57 @@ struct ReadbackTimeoutPolicy {
 };
 
 inline ReadbackTimeoutPolicy legacy_readback_timeout_policy(const double timeout) {
+  if (!std::isfinite(timeout))
+    throw std::invalid_argument("Readback timeout must be finite");
   if (timeout > 0.0)
     return {0.0, timeout, 0.0};
   if (timeout < 0.0)
     return {0.0, 0.0, std::abs(timeout)};
   return {};
+}
+
+inline ReadbackTimeoutPolicy checked_readback_timeout_policy(const double timeout) {
+  auto policy = legacy_readback_timeout_policy(timeout);
+  policy.first_element_timeout_s = policy.idle_timeout_s;
+  return policy;
+}
+
+namespace readback_detail {
+
+// A capture deadline ends a recording normally. Data loss and read failures
+// must reach the caller even when the deadline expires at the same time.
+template<typename Source, typename Accept, typename Complete>
+ReadbackEnd receive(Source &source, const ReadbackTimeoutPolicy &policy, Accept accept, Complete complete) {
+  using clock = std::chrono::steady_clock;
+  const auto start = clock::now();
+  std::optional<clock::time_point> last;
+  for (;;) {
+    if (source.overflow())
+      throw ReadbackOverflow();
+    const bool ready = source.filled();
+    if (complete()) {
+      // Check one unexpected run, without draining an unbounded bad stream.
+      if (ready)
+        accept(source.read());
+      return ReadbackEnd::complete;
+    }
+    const auto now = clock::now();
+    const auto elapsed = std::chrono::duration<double>(now - start).count();
+    if (policy.total_timeout_s > 0 && elapsed >= policy.total_timeout_s)
+      return ReadbackEnd::total_timeout;
+    if (ready) {
+      accept(source.read());
+      last = clock::now();
+      continue;
+    }
+    if (!last && policy.first_element_timeout_s > 0 && elapsed >= policy.first_element_timeout_s)
+      return ReadbackEnd::first_timeout;
+    if (last && policy.idle_timeout_s > 0 && std::chrono::duration<double>(now - *last).count() >= policy.idle_timeout_s)
+      return ReadbackEnd::idle_timeout;
+    sleep_1ms();
+  }
+}
+
 }
 
 class readback
@@ -132,49 +185,24 @@ private:
   const Verbosity &v;
   std::ostream &F = std::cout; // output stream for messages
   std::string prefix = "C ";   // prefix for element reporting
-  bool last_operation_timed_out_ = false;
+  ReadbackEnd last_end_ = ReadbackEnd::complete;
 
-  using time_point = std::chrono::steady_clock::time_point;
-
-  [[noreturn]] void throw_timeout(const std::string &message) {
-    last_operation_timed_out_ = true;
-    throw ReadbackException(message);
-  }
-
-  void check_timeout(const ReadbackTimeoutPolicy &timeout_policy,
-                     const time_point &initial_time,
-                     const std::optional<time_point> &last_read) {
-    if (!timeout_policy.enabled())
-      return;
-
-    const auto now = std::chrono::steady_clock::now();
-    if (timeout_policy.total_timeout_s > 0.0) {
-      const auto elapsed = std::chrono::duration_cast<std::chrono::duration<double>>(now - initial_time);
-      if (elapsed.count() > timeout_policy.total_timeout_s)
-        throw_timeout("Timeout waiting for readback completion.");
-    }
-
-    if (!last_read.has_value()) {
-      if (timeout_policy.first_element_timeout_s > 0.0) {
-        const auto elapsed = std::chrono::duration_cast<std::chrono::duration<double>>(now - initial_time);
-        if (elapsed.count() > timeout_policy.first_element_timeout_s)
-          throw_timeout("Timeout waiting for the first readback element.");
+  template<typename Accept, typename Complete>
+  void receive(const ReadbackTimeoutPolicy &policy, Accept accept, Complete complete, bool report_timeout) {
+    last_end_ = ReadbackEnd::failure;
+    const auto end = readback_detail::receive(*this, policy, accept, complete);
+    if (overflow())
+      throw ReadbackOverflow();
+    last_end_ = end;
+    if (report_timeout || v.veryverbose) {
+      switch (last_end_) {
+        case ReadbackEnd::first_timeout: F << "Timeout waiting for the first readback element.\n"; break;
+        case ReadbackEnd::idle_timeout: F << "Timeout waiting for more readback data.\n"; break;
+        case ReadbackEnd::total_timeout: F << "Timeout waiting for readback completion.\n"; break;
+        case ReadbackEnd::complete:
+        case ReadbackEnd::failure: break;
       }
-      return;
     }
-
-    if (timeout_policy.idle_timeout_s > 0.0) {
-      const auto elapsed = std::chrono::duration_cast<std::chrono::duration<double>>(now - *last_read);
-      if (elapsed.count() > timeout_policy.idle_timeout_s)
-        throw_timeout("Timeout waiting for more readback data.");
-    }
-  }
-
-  void wait_for_more_data(const ReadbackTimeoutPolicy &timeout_policy,
-                          const time_point &initial_time,
-                          const std::optional<time_point> &last_read) {
-    check_timeout(timeout_policy, initial_time, last_read);
-    sleep_1ms();
   }
 
   template <typename Field, std::size_t width_bits>
@@ -286,8 +314,10 @@ public:
   }
 
   bool last_operation_timed_out() const noexcept {
-    return last_operation_timed_out_;
+    return last_end_ != ReadbackEnd::complete && last_end_ != ReadbackEnd::failure;
   }
+
+  ReadbackEnd last_end() const noexcept { return last_end_; }
 
   el read() {
     const auto current_fill = f.fill();
@@ -305,27 +335,8 @@ public:
   Sequence capture_sequence(const ReadbackTimeoutPolicy &timeout_policy = {}) {
     if (v.veryverbose)
       status_report();
-    last_operation_timed_out_ = false;
     Sequence captured;
-    const auto initial_time = std::chrono::steady_clock::now();
-    std::optional<time_point> last_read;
-    try {
-      while (1) {
-        auto fill = filled();
-        while (fill > 0) {
-          el e = read();
-          captured.push_back(e);
-          last_read = std::chrono::steady_clock::now();
-          fill = filled();
-          check_timeout(timeout_policy, initial_time, last_read);
-        }
-        wait_for_more_data(timeout_policy, initial_time, last_read);
-      }
-    }
-    catch (const ReadbackException &e) {
-      if (v.veryverbose)
-        std::cout << "Caught ReadbackException: " << e.what() << "\n";
-    }
+    receive(timeout_policy, [&](const el &e) { captured.push_back(e); }, [] { return false; }, false);
     if (v.veryverbose)
       status_report();
     return captured;
@@ -341,30 +352,13 @@ public:
   void read_all(const ReadbackTimeoutPolicy &timeout_policy = {}) {
     if (v.veryverbose)
       status_report();
-    last_operation_timed_out_ = false;
-    const auto initial_time = std::chrono::steady_clock::now();
-    std::optional<time_point> last_read;
-    size_t n = 0;   // Element counter
-    size_t len = 0; // Total length counter
-    try {
-      while (1) {
-        auto fill = filled();
-        while (fill > 0) {
-          el e = read();
-          last_read = std::chrono::steady_clock::now();
-          if (v.verbose) // Keep as is: verbose, not verbosecheck!
-            F << prefix << n << " " << e << std::endl;
-          n++;
-          len += e.count();
-          fill = filled();
-          check_timeout(timeout_policy, initial_time, last_read);
-        }
-        wait_for_more_data(timeout_policy, initial_time, last_read);
-      }
-    }
-    catch (const ReadbackException &e) {
-      std::cout << "Caught ReadbackException: " << e.what() << "\n";
-    }
+    uint64_t n = 0, len = 0;
+    receive(timeout_policy, [&](const el &e) {
+      if (v.verbose)
+        F << prefix << n << " " << e << std::endl;
+      n++;
+      len += e.count();
+    }, [] { return false; }, true);
     F << "Readback report: size=" << std::dec << n << " length=" << std::dec << len << std::endl;
     if (v.veryverbose)
       status_report();
@@ -376,62 +370,43 @@ public:
 
     // Compare a captured readback stream against a reference sequence.
     // Returns true if no errors are detected.
-  bool check(Sequence elements,
-             const ReadbackTimeoutPolicy &timeout_policy = {}) {
+  bool check(Sequence elements, const ReadbackTimeoutPolicy &timeout_policy = {}, bool require_sample = false) {
     // size, data_size, length need to be computed now, because elements are consumed in the checking process
     const size_t size = elements.size();
     const size_t data_size = elements.data_size();
-    const size_t length = elements.length();
+    const uint64_t length = elements.length();
     if (v.veryverbose)
       status_report();
-    last_operation_timed_out_ = false;
     if (v.verbosecheck)
       F << prefix << "Starting a readback check, size=" << std::dec << size << " length=" << std::dec << length << std::endl;
     size_t n = 0;       // Element counter
     size_t n_error = 0; // Number of errors
-    size_t len = 0;     // Total length counter
-    const auto initial_time = std::chrono::steady_clock::now();
-    std::optional<time_point> last_read;
-    try {
-      while (!elements.empty()) {
-        auto fill = filled();
-        while (fill > 0) {
-          el e = read();
-          last_read = std::chrono::steady_clock::now();
-          if (v.verbosecheck)
-            F << prefix << n << " " << e << std::endl;
-          if (elements.empty())
-            throw ReadbackException("Reference sequence exhaused, terminating the check.");
-          el e_ref = elements.front();
-          elements.pop_front();
-          while (!e_ref.is_regular() || (e_ref.is_regular() && e_ref.count() == 0)) { // skip elements which encode no pulses
-            if (elements.empty())
-              throw ReadbackException("Reference sequence exhaused, terminating the check.");
-            e_ref = elements.front();
-            elements.pop_front();
-          }
-          if (e != e_ref) {
-            F << prefix << "ERROR: " << n << " " << e << "   <--->   " << e_ref << std::endl;
-            n_error++;
-          }
-          n++;
-          len += e.count();
-          fill = filled();
-          check_timeout(timeout_policy, initial_time, last_read);
+    uint64_t len = 0;
+    auto skip_controls = [&] {
+      while (!elements.empty() && (!elements.front().is_regular() || !elements.front().count()))
+        elements.pop_front();
+    };
+    skip_controls();
+    receive(timeout_policy, [&](const el &e) {
+      if (v.verbosecheck)
+        F << prefix << n << " " << e << std::endl;
+      if (elements.empty()) {
+        F << prefix << "ERROR: unexpected readback element " << e << std::endl;
+        n_error++;
+      } else {
+        if (e != elements.front()) {
+          F << prefix << "ERROR: " << n << " " << e << "   <--->   " << elements.front() << std::endl;
+          n_error++;
         }
-        if (elements.empty())
-          throw ReadbackException("Reference sequence exhaused, terminating the check.");
-        el e_next = elements.front();
-        if (e_next.is_final())
-          break;
-        wait_for_more_data(timeout_policy, initial_time, last_read);
+        elements.pop_front();
+        skip_controls();
       }
-    }
-    catch (const ReadbackException &e) {
-      std::cout << "Caught ReadbackException: " << e.what() << "\n";
+      n++;
+      len += e.count();
+    }, [&] { return elements.empty() && (!require_sample || n != 0); }, true);
+    if (last_operation_timed_out())
       return false;
-    }
-    F << prefix << "Checker report: " << n_error << " errors for " << n << " elements checked, error ratio=" << double(n_error)/n
+    F << prefix << "Checker report: " << n_error << " errors for " << n << " elements checked, error ratio=" << (n ? double(n_error)/n : 0)
           << ", length=" << len << std::endl;
     if (v.veryverbose)
       status_report();
@@ -443,6 +418,6 @@ public:
   }
 
   bool check(Sequence elements, const double timeout) {
-    return check(elements, legacy_readback_timeout_policy(timeout));
+    return check(std::move(elements), legacy_readback_timeout_policy(timeout));
   }
 };

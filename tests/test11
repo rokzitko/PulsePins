@@ -2,12 +2,15 @@
 set -e
 source "$(dirname "$0")/defs.sh"
 
-# Trick: we use -timeout with a negative value to termine the readback after one second,
-# and we use -dont_wait to skip waiting for the streaming process to terminate.
-pptest 11 -c 1 -read -quiet -timeout -1.0 -dont_wait
-pptest 11 -c 10 -read -quiet -timeout -1.0 -dont_wait
-pptest 11 -c 100 -read -quiet -timeout -1.0 -dont_wait
-pptest 11 -c 1000 -read -quiet -timeout -1.0 -dont_wait
+# A one-second capture of the fastest streams can outrun the host. Accept
+# only an explicit overflow (32) or a clean deadline, and require the slower
+# cases below to finish without losing data.
+for count in 1 10 100 1000; do
+  pptest 11 -c "$count" -read -quiet -timeout -1.0 -dont_wait || {
+    rc=$?
+    (( rc == 32 )) || exit "$rc"
+  }
+done
 pptest 11 -c 10_000 -read -quiet -timeout -1.0 -dont_wait
 pptest 11 -c 100_000 -read -quiet -timeout -1.0 -dont_wait
 pptest 11 -c 1_000_000 -read -quiet -timeout -1.0 -dont_wait

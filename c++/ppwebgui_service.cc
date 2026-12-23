@@ -329,7 +329,7 @@ StreamResult WebGuiController::stream_text_sequence(StreamLaunchRequest request)
     }
     const value_t final_value = snapshot.streamer.qout_streamer;
     request_input.add_with_arg("-t", hex8(final_value));
-    const int rc = send_and_trig(
+    const auto result = play_sequence(
       play_streamer.fifo,
       play_streamer.sc,
       readback_path,
@@ -338,6 +338,7 @@ StreamResult WebGuiController::stream_text_sequence(StreamLaunchRequest request)
       request_input,
       force_trigger_request,
       verbosity);
+    const int rc = result.rc;
     if (rc == RC_OK) {
       snapshot.streamer.qout_streamer = final_value;
       if (!snapshot.streamer.override_state.enabled) {
@@ -349,11 +350,8 @@ StreamResult WebGuiController::stream_text_sequence(StreamLaunchRequest request)
     }
 
     const bool timed_out = (rc & RC_TIMEOUT) != 0;
-    const bool readback_timeout = timed_out && (rc & RC_ERROR_CHECK) != 0;
     const auto error = timed_out
-      ? (readback_timeout
-          ? std::string("Streaming timed out waiting for readback data with rc=") + std::to_string(rc)
-          : std::string("Streaming ") + streamer_completion_timeout_text + " with rc=" + std::to_string(rc))
+      ? std::string("Streaming ") + playback_timeout_text(result.phase) + " with rc=" + std::to_string(rc)
       : std::string("Streaming failed with rc=") + std::to_string(rc);
     publish_stream_result_locked("stream failed", error, rc, error);
     return {false, rc, timed_out ? 504 : 500, error};
@@ -417,7 +415,7 @@ void WebGuiController::reset_hardware_locked(const ClockConfigState &clocking_st
 
   play_streamer.set_initial_value_opts(config.streamer_options);
   fpga.output_enable(true);
-  play_streamer.reset_for_active_clock();
+  play_streamer.reset_for_fifo_playback();
   readback_path.reset();
   counters.reset_all();
   snapshot.streamer.qout_streamer = config.streamer_options.initial_value;

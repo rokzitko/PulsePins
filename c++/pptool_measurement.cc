@@ -118,6 +118,7 @@ int ppcounter(FPGA &fpga, const InputParser &input, const Verbosity &v)
     seq = counter_seq2(input);
   if (v.veryverbose)
     seq.dump(std::cout, "| ");
+  PlaybackSession session(s.sc, force_trigger);
   rc |= transmit_sequence_checked(s.fifo, s.sc, seq, v);
   if (rc & RC_TIMEOUT)
     return rc;
@@ -126,28 +127,27 @@ int ppcounter(FPGA &fpga, const InputParser &input, const Verbosity &v)
   if (trigger_rc != RC_OK)
     return rc;
   rc |= s.sc.wait_to_complete(v);
-  if (rc & RC_TIMEOUT) {
-    abort_streamer_after_timeout(s.sc, force_trigger, v);
+  if (rc != RC_OK)
     return rc;
-  }
   ctr.latch_all();
   ctr.report();
   if (input.exists("-test1") && input.exists("-check"))
     if (counter_test1(ctr) != 0)
       rc |= RC_ERROR_CHECK;
+  session.finish(v);
   return rc;
 }
 
 int ppread(FPGA &fpga, const InputParser &input, const Verbosity &v)
-{
+try {
   // `ppread` is the simplest measurement command: configure output-enable if requested,
   // then stream readback elements until timeout or external termination.
+  const auto timeout_policy = readback_timeout_policy(input);
   if (input.exists("-oe")) {
     const bool oe = parse_bool(input, "-oe", "0");
     fpga.output_enable(oe);
   }
   readback rb(input, fpga);
-  const auto timeout_policy = readback_timeout_policy(input);
   const bool export_vcd = input.exists("-save-vcd");
   const bool export_text = input.exists("-save-text");
   const bool export_binary = input.exists("-save-binary");
@@ -174,6 +174,9 @@ int ppread(FPGA &fpga, const InputParser &input, const Verbosity &v)
     rb.read_all(timeout_policy);
   }
   return RC_OK;
+} catch (const ReadbackOverflow &e) {
+  std::cerr << e.what() << std::endl;
+  return RC_ERROR_OVERFLOW;
 }
 
 void ts_reader(std::string label,
@@ -487,6 +490,7 @@ int pphelloworld(FPGA &fpga, const InputParser &input, const Verbosity &v)
   seq.push_back(el(Replay{}, 0, 2));
   if (v.veryverbose)
     seq.dump(std::cout, "| ");
+  PlaybackSession session(s.sc, force_trigger);
   int rc = transmit_sequence_checked(s.fifo, s.sc, seq, v);
   if (rc != RC_OK)
     return rc;
@@ -494,6 +498,7 @@ int pphelloworld(FPGA &fpga, const InputParser &input, const Verbosity &v)
   if (rc != RC_OK)
     return rc;
   std::cout << "All outputs are now toggling with frequency f_clk/1000." << std::endl;
+  session.release();
   return RC_OK;
 }
 

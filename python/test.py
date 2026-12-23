@@ -76,11 +76,24 @@ class FakeReadback:
       self.success = success
       self.checked = None
       self.timeout = None
+      self.timed_out = False
+      self.lost = False
+      self.extra = False
 
-   def check(self, elements, timeout):
+   def filled(self):
+      return self.extra
+
+   def check_playback(self, elements, timeout, require_sample):
       self.checked = elements
       self.timeout = timeout
+      self.require_sample = require_sample
       return self.success
+
+   def last_operation_timed_out(self):
+      return self.timed_out
+
+   def overflow(self):
+      return self.lost
 
 
 class FakeStreamerControl:
@@ -89,6 +102,8 @@ class FakeStreamerControl:
       self.final_qout = final_qout
       self.force_calls = 0
       self.clear_calls = 0
+      self.stops = []
+      self.resets = 0
 
    def get_qout_streamer(self):
       return self.initial_qout
@@ -98,6 +113,21 @@ class FakeStreamerControl:
 
    def trigger_clear(self):
       self.clear_calls += 1
+
+   def get_output_fifo_ctr_in(self):
+      return 1
+
+   def get_output_fifo_ctr_out(self):
+      return 0
+
+   def get_overflow(self):
+      return False
+
+   def stop(self, stopped):
+      self.stops.append(stopped)
+
+   def reset_streamer(self):
+      self.resets += 1
 
    def done(self):
       return True
@@ -671,6 +701,74 @@ def test_prepare_sequence_for_readback_check_normalizes_reference():
    assert pp.write_sequence_text(check) == "d 5 0x1\nfinal 0x1\n"
 
 
+def test_checked_playback_expands_replay_and_preserves_qualification_gaps():
+   seq, _ = pp.parse_sequence_text("d 0 1 s 1 2 store 0 dn 1 1 store 1 s 1 2 r 2 2")
+   prepared, reference, final, require_sample = pp.prepare_checked_playback(seq, pp.InputParser([]), 0)
+   assert final == 3
+   assert require_sample
+   assert reference.data_size() == 3
+   assert pp.write_sequence_text(seq.convert_to_BitLoad()) == (
+      "d 1 0x2\ndn 1 0x1\nd 1 0x3\ndn 1 0x1\nd 1 0x3\n")
+   assert pp.prepare_sequence_for_readback_check(prepared).length() == 3
+
+
+def test_merge_keeps_operations_and_overwritten_slots():
+   seq, _ = pp.parse_sequence_text("x 1 1 x 1 1 store 0 d 2 7 store 0 d 3 7 r 1 1")
+   assert pp.write_sequence_text(seq.merge()) == pp.write_sequence_text(seq)
+
+
+def test_pptool_preflight_rejects_bad_replay_and_timeout_before_transmission():
+   sc, fifo = FakeStreamerControl(), FakeFifo()
+   p = make_fake_pptool(sc, FakeReadback(), fifo)
+   seq, _ = pp.parse_sequence_text("r 1 1")
+   with pytest.raises(RuntimeError, match="uninitialized slot"):
+      p.send_and_check(seq)
+   with pytest.raises(ValueError, match="finite"):
+      p.send_and_check(seq, timeout=float("nan"))
+   assert fifo.sent is None
+   assert sc.force_calls == sc.resets == 0
+
+
+def test_pptool_cancels_when_output_never_becomes_ready(monkeypatch):
+   sc = FakeStreamerControl()
+   sc.get_output_fifo_ctr_in = lambda: 0
+   monkeypatch.setattr(pptool, "DEFAULT_READY_TIMEOUT_S", 0)
+   p = make_fake_pptool(sc, FakeReadback(), FakeFifo())
+   with pytest.raises(TimeoutError, match="output FIFO"):
+      p.send_and_check(pp.Sequence())
+   assert sc.force_calls == 0
+   assert sc.clear_calls == sc.resets == 1
+   assert sc.stops == [True]
+
+
+def test_pptool_distinguishes_timeout_and_overflow():
+   sc, rb = FakeStreamerControl(), FakeReadback(success=False)
+   p = make_fake_pptool(sc, rb, FakeFifo())
+   seq, _ = pp.parse_sequence_text("dn 2 7")
+   rb.timed_out = True
+   with pytest.raises(TimeoutError, match="readback"):
+      p.send_and_check(seq)
+   assert rb.require_sample
+   assert rb.checked.data_size() == 0
+   rb.success = True
+   rb.lost = True
+   with pytest.raises(RuntimeError, match="overflow"):
+      p.send_and_check(seq)
+   assert sc.resets == 2
+   assert issubclass(pp.ReadbackOverflow, RuntimeError)
+   assert hasattr(pp.readback, "last_end")
+   assert hasattr(pp.readback, "capture_sequence")
+
+
+def test_pptool_catches_extra_readback_after_completion():
+   sc, rb = FakeStreamerControl(), FakeReadback()
+   rb.extra = True
+   p = make_fake_pptool(sc, rb, FakeFifo())
+   with pytest.raises(RuntimeError, match="Unexpected readback data"):
+      p.send_and_check(pp.Sequence())
+   assert sc.resets == sc.clear_calls == 1
+
+
 def test_pptool_send_and_check_normalizes_readback_and_clears_trigger():
    seq = pp.Sequence()
    seq.push_back(pp.el(pp.Counter(2), pp.BitSet(0x01)))
@@ -685,6 +783,7 @@ def test_pptool_send_and_check_normalizes_readback_and_clears_trigger():
 
    assert sc.force_calls == 1
    assert sc.clear_calls == 1
+   assert sc.resets == 0
    assert rb.timeout == 0.25
    assert pp.write_sequence_text(fifo.sent) == "s 2 0x1\ns 3 0x1\nfinal 0x1\n"
    assert pp.write_sequence_text(rb.checked) == "d 5 0x1\nfinal 0x1\n"
@@ -729,6 +828,8 @@ def test_pptool_send_and_check_clears_trigger_after_readback_failure():
       p.send_and_check(seq)
 
    assert sc.clear_calls == 1
+   assert sc.resets == 1
+   assert sc.stops == [True]
 
 
 @pytest.mark.hardware

@@ -7,12 +7,9 @@
 
 #include <iostream>
 #include <iomanip>
-#include <thread>
 #include <cmath>
 #include <algorithm>
 #include <optional>
-#include <unistd.h>
-#include <algorithm>
 
 #include "basic_multi_dma.hh"
 #include "PMODDA3.hh"
@@ -30,20 +27,6 @@ public:
   counter &ctr;
   const InputParser &input;
   const Verbosity &verb;
-
-  static void trig_force(streamer_control &sc) {
-    const int delay = 100*1000;
-    usleep(delay);
-    sc.trigger_force();
-    std::cout << "%%% Triggered." << std::endl;
-  }
-
-  int wait_to_complete_or_abort() {
-    const int rc = ds.sc.wait_to_complete(verb);
-    if (rc & RC_TIMEOUT)
-      abort_streamer_after_timeout(ds.sc, force_trigger, verb);
-    return rc;
-  }
 
   int test4() {
     std::cout << "test4 - sequential counter (or randomized values using the -rnd switch) with random duration" << std::endl;
@@ -73,16 +56,7 @@ public:
   int test21() {
     std::cout << "test21 - long sequence (DMA)" << std::endl;
     const auto len = write_sequence(true);
-    std::thread trig(trig_force, std::ref(ds.sc));
-    try {
-      ds.dma.transfer(BYTES_TOTAL*len);
-    } catch (...) {
-      if (trig.joinable())
-        trig.join();
-      throw;
-    }
-    trig.join();
-    return wait_to_complete_or_abort();
+    return play_dma_sequence(ds.dma, ds.sc, verb, BYTES_TOTAL*len);
   }
 
   int test22() {
@@ -96,16 +70,7 @@ public:
       ds.dma.write_element(len, el());
     }
     std::cout << "reps=" << std::dec << reps << std::endl;
-    std::thread trig(trig_force, std::ref(ds.sc));
-    try {
-      ds.dma.transfer_multiple_times(sequence_bytes, reps, terminator_offset, BYTES_TOTAL);
-    } catch (...) {
-      if (trig.joinable())
-        trig.join();
-      throw;
-    }
-    trig.join();
-    return wait_to_complete_or_abort();
+    return play_dma_sequence(ds.dma, ds.sc, verb, sequence_bytes, reps, terminator_offset);
   }
 
   int test25() {
@@ -190,16 +155,7 @@ public:
                 << pmod_da3::transaction_for_voltage(vmid, 2.5, cfg).achieved_spi_clock_hz() << "Hz" << std::endl;
     }
 
-    std::thread trig(trig_force, std::ref(ds.sc));
-    try {
-      ds.dma.transfer_multiple_times(waveform_bytes, reps, terminator_offset, BYTES_TOTAL);
-    } catch (...) {
-      if (trig.joinable())
-        trig.join();
-      throw;
-    }
-    trig.join();
-    return wait_to_complete_or_abort();
+    return play_dma_sequence(ds.dma, ds.sc, verb, waveform_bytes, reps, terminator_offset);
   }
 
   dmatests(dma_streamer &_ds, readback &_rb, counter &_ctr, const InputParser &_input, const Verbosity &_v) :

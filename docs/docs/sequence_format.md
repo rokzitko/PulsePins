@@ -63,12 +63,14 @@ The operations use the build's logical `DATA_WIDTH`. Results wrap at that width,
 
 `store I OP C V` stores one regular element in fast-memory slot `I` instead of emitting it at that point. `OP` accepts exactly the regular tokens listed above, including `dn`. A `store` record cannot contain another `store` or a non-regular record.
 
-The current build has eight slots, numbered `0` through `7`. The parser rejects an out-of-range slot. It does not verify that slots later referenced by replay have already been initialized.
+The current build has eight slots, numbered `0` through `7`. The parser checks the slot number. Playback preparation also checks that the program has written every requested slot before reaching a replay. Overwriting a slot replaces its previous record, including the count. A streamer reset invalidates all slots. If a raw command bypasses host validation and references a missing slot, the preprocessor discards the entire replay request.
 
 `r R L` replays slots `0` through `L - 1`, in that order, `R` times. The current maximum `L` is `8`; a larger value is rejected. The special cases are:
 
 * `R = 0` and `1 <= L <= 8` means infinite replay. Records after it are not reached while that replay continues.
 * `L = 0` is accepted and the replay command is consumed as a no-op, including when `R = 0`.
+
+Use `-dont_wait` without `-check` for persistent infinite playback. An infinite replay has no reachable final output and cannot produce a finite comparison sequence. [Checked playback](ppplay.md) rejects such a request before transmission.
 
 ### Trigger and control-flow records
 

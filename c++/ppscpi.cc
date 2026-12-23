@@ -42,7 +42,8 @@ private:
   Sequence elements;
   bool force_trigger_p = false;
 
-  void push_rc_failure(const char *context, const int rc) {
+  void push_rc_failure(const char *context, const PlaybackResult &result) {
+    const int rc = result.rc;
     std::ostringstream message;
     message << "Execution error: " << context << " failed with rc=" << rc;
     std::string detail_sep = " [";
@@ -50,14 +51,10 @@ private:
       message << detail_sep << detail;
       detail_sep = ", ";
     };
-    if (rc & RC_TIMEOUT) {
-      if (rc & RC_ERROR_CHECK)
-        add_detail("readback timeout");
-      else
-        add_detail(streamer_completion_timeout_text);
-    }
-    if (rc & RC_ERROR_CHECK)
-      add_detail("readback mismatch");
+    if (rc & RC_TIMEOUT)
+      add_detail(result.phase == PlaybackPhase::readback ? "readback timeout" : playback_timeout_text(result.phase));
+    if ((rc & RC_ERROR_CHECK) && !(rc & RC_TIMEOUT))
+      add_detail("verification mismatch");
     if (rc & RC_ERROR_CRC_MISMATCH)
       add_detail("crc mismatch");
     if (rc & RC_ERROR_BUFFER_ERROR)
@@ -78,7 +75,7 @@ private:
 
   void prepare_stream_run_locked() {
     ensure_hardware_objects_locked();
-    s->reset_for_active_clock();
+    s->reset_for_fifo_playback();
     rb->reset();
     ctr.reset_all();
   }
@@ -94,7 +91,6 @@ private:
     ensure_hardware_objects_locked();
     s->set_initial_value(input);
     fpga.output_enable(true);
-    s->mux.channel(1);
     combiner(fpga.dev_h2f, address_map::h2f::combiner_qout, "combiner_qout").reset_passthrough();
     combiner(fpga.dev_h2f, address_map::h2f::combiner_trig, "combiner_trig").reset_passthrough();
     prepare_stream_run_locked();
@@ -158,10 +154,10 @@ private:
                 input1.add("-check");
                 auto lock = fpga.acquire_lock();
                 prepare_stream_run_locked();
-                int rc = send_and_trig(s->fifo, s->sc, *rb, ctr, elements, input1, force_trigger, v);
-                if (rc)
-                  push_rc_failure("TEST1", rc);
-                return (rc ? "FAILURE" : "SUCCESS");
+                const auto result = play_sequence(s->fifo, s->sc, *rb, ctr, elements, input1, force_trigger, v);
+                if (result.rc)
+                  push_rc_failure("TEST1", result);
+                return (result.rc ? "FAILURE" : "SUCCESS");
               });
     // Load a sequence
     add_node({"SEQ"},
@@ -190,11 +186,11 @@ private:
                 if (check) input1.add("-check");
                 auto lock = fpga.acquire_lock();
                 prepare_stream_run_locked();
-                int rc = send_and_trig(s->fifo, s->sc, *rb, ctr, elements, input1, force_trigger_p, v); // to do: async?
+                const auto result = play_sequence(s->fifo, s->sc, *rb, ctr, elements, input1, force_trigger_p, v);
                 sesr_|=OPERATION_COMPLETE;
-                if (rc)
-                  push_rc_failure("STREAM", rc);
-                return (rc == 0 ? "SUCCESS" : "FAILURE");
+                if (result.rc)
+                  push_rc_failure("STREAM", result);
+                return (result.rc == 0 ? "SUCCESS" : "FAILURE");
               });
     // *WAI
     add_node({"*WAI"}, [this](const std::string&) { return ""; });

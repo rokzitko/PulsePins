@@ -16,7 +16,7 @@ Command line switches:
 
 * ``-c``: number of counts (or the overall scale of counts)
 * ``-v``: output data value (or a range of values, or the maximal value in randomized sequence generation)
-* ``-trig``: perform the triggering sequence (subset of tests)
+* ``-trig``: in tests 12–15, emit the configured trigger patterns on the internal PIO after the streamer is armed. A playback failure cancels any remaining patterns.
 * ``-p``: trigger pattern
 * ``-m``: trigger mask
 * ``-t``: final data value
@@ -113,7 +113,7 @@ and ``-o`` respectively).
 
 ### Test 11
 
-Test infinite replay. This generates a periodic signal.
+Test infinite replay. This generates a periodic signal. Use `-dont_wait` to leave it running and `-read -hard-timeout 1s` to record for up to one second. A readback overflow returns `32` and aborts playback. The board test `tests/test11` allows that outcome for the four fastest rates, where the producer can outrun the host. Slower captures must succeed without data loss.
 
 ### Test 12
 
@@ -196,12 +196,13 @@ Tool for testing multistreamer.
 
 ### Test 1
 
-The combiner mode is set with ``-mode``. The expected result is computed and compared with what
-is actually read back.
+The combiner mode is set with ``-mode``. With ``-check``, the host compares the combined output with the expected result. The default deadlines are 1 s for the first readback element and 1 s for later idle gaps. Explicit ``-timeout`` and ``-hard-timeout`` use the shared playback policy. A failed transfer or check aborts all four streamers.
 
 ## ppdmatest
 
 Tool for testing streaming sequences from a RAM buffer using direct memory access.
+
+Tests 21, 22 and 25 validate the waveform and any final descriptor before dispatch. They force the trigger once the output FIFO has pending data and the DMA status is healthy. If the FIFO fails to prime within the 2 s readiness wait, the transfer is cancelled. Finite tests clear the trigger on completion. The DMA buffer requires the reserved 512 MiB SDRAM region starting at physical address `0x20000000`.
 
 ### Test 4
 

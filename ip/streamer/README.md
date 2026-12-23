@@ -81,6 +81,9 @@ reports only an actual regular transfer.
 The preprocessor samples a candidate repetition count on idle edges.
 Only a legal, accepted replay starts the countdown. Stalls hold the
 current word and repetition; zero repetitions still mean infinite replay.
+Reset clears an eight-bit slot validity mask while retaining the RAM.
+Replay requires a length of 1–8 and a valid entry in every requested slot.
+An invalid request is consumed without output, including an infinite request.
 
 Important behavioral points:
 

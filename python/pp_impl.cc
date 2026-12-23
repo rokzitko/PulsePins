@@ -71,6 +71,7 @@ NB_MODULE(pp_impl, m) {
   m.attr("SYSID_ID") = SYSID_ID;
 
   m.attr("ST_INTERFACE_1_BASE") = ST_INTERFACE_1_BASE;
+  m.attr("ST_MUX_1_BASE") = ST_MUX_1_BASE;
   m.attr("FIFO_1_IN_BASE") = FIFO_1_IN_BASE;
   m.attr("FIFO_1_IN_CSR_BASE") = FIFO_1_IN_CSR_BASE;
 

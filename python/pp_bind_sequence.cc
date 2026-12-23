@@ -7,6 +7,7 @@
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/tuple.h>
 
 #include "pp_bind.hh"
 
@@ -167,7 +168,7 @@ void bind_sequence(nb::module_ &m) {
     .def("length", &Sequence::length)
     .def("data_size", &Sequence::data_size)
     .def("dump", &Sequence::dump_py)
-    .def("convert_to_BitLoad", &Sequence::convert_to_BitLoad)
+    .def("convert_to_BitLoad", &Sequence::convert_to_BitLoad, "initial_value"_a = 0)
     .def("merge", &Sequence::merge)
     .def("load_VCD", &Sequence::load_VCD,
          "filename"_a,
@@ -211,9 +212,14 @@ void bind_sequence(nb::module_ &m) {
                                                   const value_t initial_value) {
     Sequence prepared = elements;
     convert_for_readback_check(prepared, initial_value);
-    drop_count0(prepared);
     return prepared;
   },
   "elements"_a,
   "initial_value"_a = 0);
+
+  m.def("prepare_checked_playback", [](const Sequence &elements, const InputParser &input, value_t initial_value) {
+    auto prepared = prepare_playback(elements, input, initial_value, true);
+    return std::make_tuple(std::move(prepared.elements), std::move(prepared.reference),
+                           prepared.final, prepared.require_sample);
+  }, "elements"_a, "input"_a, "initial_value"_a = 0);
 }

@@ -24,6 +24,16 @@ Text represents the parser-representable normalized subset, and VCD imports effe
 
 Shared playback options such as `-check`, `-read`, `-timeout`, `-hard-timeout`, `-t`, `-random_final`, and `-dont_wait` behave as they do for the other streaming tools. With `-dont_wait`, playback returns after queueing the sequence, activating or arming the trigger, and completing any requested readback phase; it skips the normal wait and post-run cleanup, so forced or armed trigger state may remain active until reset, reconfiguration, or explicit deactivation. If neither `-t`, `-random_final`/`PP_RANDOM_FINAL`, nor an explicit terminal `final V` record is provided, playback appends a no-modify final terminator and leaves outputs at the last sequence value. Like the other finite playback commands, `ppplay` also enforces an internal 10 s streamer-completion timeout after the sequence has been queued.
 
+## Checked playback
+
+Before queueing data, `ppplay` checks the final-output policy, timeouts, trigger delay, queue capacity and [replay slots](sequence_format.md#store-and-replay). With `-check`, it also prepares the expected [readback runs](readback.md#software-interface). Stored operations take effect when replayed. A positive-count `dn` updates the pins and breaks the current readback run. For example, `d 1 1 dn 1 2 d 1 1` produces two separate one-cycle runs of `1`.
+
+A program containing only suppressed samples still waits for the first readback element and times out with the default policy. An empty program or a program containing only zero-count data can complete without samples. To bound the first wait explicitly, use `-hard-timeout`; a positive `-timeout` alone bounds only gaps after the first element.
+
+Verification limits host expansion to 1,048,576 replayed records and pseudo-random samples combined, and at most that many readback runs. A single stored load can be repeated directly as one duration, split at the 32-bit run limit. Larger expansions fail before transmission. Unchecked playback can still use long or infinite replay.
+
+After queueing starts, a failed transfer, timeout, readback overflow or failed verification causes the host to stop the streamer, clear or disable the trigger and pulse reset. Only a successful `-dont_wait` request leaves the trigger active.
+
 ## VCD-specific options
 
 * `-target NAME`: VCD signal name to convert; defaults to `outs`

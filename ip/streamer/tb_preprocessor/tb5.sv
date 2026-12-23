@@ -49,6 +49,15 @@ module tb_pre_reference;
       for (int n = 0; n < length; n++) append(memory_ref[n]);
     send({32'((1 << BIT_NOPASS) | (1 << BIT_REPLAY)), repetitions, sample_t'(length)}); replays++;
   endtask
+  int rejected = 0;
+  task automatic reject_replay(input int length, repetitions);
+    send({32'((1 << BIT_NOPASS) | (1 << BIT_REPLAY)), repetitions, sample_t'(length)});
+    repeat (3) begin
+      @(posedge clk);
+      assert(!dout_valid && din_ready) else $fatal(1, "invalid replay was not discarded");
+    end
+    rejected++;
+  endtask
   int consecutive_words = 0;
   task automatic check_replay_timing(input int length, repetitions);
     record_t marker;
@@ -103,6 +112,12 @@ module tb_pre_reference;
       consume = 0;
       @(negedge clk); reset = 1; sent = 0; received = 0;
       repeat (4) @(negedge clk); reset = 0;
+      consume = 1;
+      reject_replay(1, 1); // RAM contents survived, validity must not
+      store_word(0);
+      store_word(2);
+      reject_replay(3, 0); // infinite request with a hole in the prefix
+      reject_replay(17, 1); // a high length bit must not alias slot zero
       word = {32'b0, 32'd1, sample_t'(32'hfeed0000 | 32'(infinite))};
       append(word); consume = 1;
       send(word);
@@ -122,6 +137,7 @@ module tb_pre_reference;
     tb_require_scenario("infinite_replay_words", cov_infinite_words, 5);
     tb_require_scenario("reset_during_finite_replay", cov_reset_finite);
     tb_require_scenario("reset_during_infinite_replay", cov_reset_infinite);
+    tb_require_scenario("invalid_replay_discarded", rejected, 6);
     $display("SUCCESS: independent store/discard/pass/replay model, stalls, finite/infinite replay reset");
     fh = $fopen("SUCCESS", "w"); $fclose(fh); $finish;
   end

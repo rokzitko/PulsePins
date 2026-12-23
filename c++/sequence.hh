@@ -25,6 +25,7 @@
 #include <utility>
 
 #include "elements.hh"
+#include "sequence_execution.hh"
 #include "ppversion.hh"
 #include "vcd_parser.hh"
 
@@ -209,27 +210,22 @@ public:
     dump(std::cout, prefix);
   }
 
-    // Convert regular data elements into the effective output-value stream. This is
-    // mainly used for readback checking, where comparisons are done against the data
-    // observed at the streamer output rather than the original update operators.
+    // Expand finite programs while preserving no-strobe runs and trigger records.
     Sequence convert_to_BitLoad(const value_t initial_value = 0) const {
+    validate_final_is_terminal();
     Sequence s;
-    value_t v_prev = initial_value;
-    for (const auto &e: *this) {
-      const el enew = e.is_regular() ? e.as_bitload_after(v_prev) : e;
-      s.push_back(enew);
-      if (e.is_regular()) {
-        v_prev = enew.value();
-      }
-    }
+    sequence_detail::execute(*this, initial_value, &s, sequence_detail::Projection::bitload);
     return s;
   }
 
-    // Merge adjacent regular elements that produce the same output state.
+    // Only plain loads can be combined without losing an operation or a store.
     Sequence merge() const {
     Sequence s = *this; // make a copy
     merge_adjacent<el>(s,
-                        [](const el &x, const el &y){ return x.is_regular() && y.is_regular() && x.control() == y.control() && x.value() == y.value(); },
+                        [](const el &x, const el &y){
+                          const bool load = x.control() == BITLOAD || x.control() == (BITLOAD | NOSTROBE);
+                          return load && x.control() == y.control() && x.value() == y.value();
+                        },
                         [](const el &x, const el &y){ return x.with_count(checked_count_sum(x.count(), y.count())); });
     return s;
   }

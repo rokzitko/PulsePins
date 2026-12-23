@@ -111,7 +111,7 @@ Clicking a preview lane adds a pulse to that channel at the clicked time using t
 
 Raw timeline clock profiles must be legal profiles accepted by the backend; unsafe raw PLL divider triplets are rejected instead of being used for nominal timing.
 
-When **Check readback** is enabled, `ppwebgui` uses the same conservative default timeouts as the shared CLI workflow: 2 s waiting for the first readback element and 2 s for later idle gaps. Finite browser-triggered streams also inherit the internal 10 s streamer-completion timeout used by the shared playback path. A timeout during streaming is reported back to the browser as an HTTP `504` result, with the message text distinguishing readback wait timeout from streamer-completion timeout.
+Each run restores FIFO input and disables streamer gating. **Check readback** requires a [finite reference](ppplay.md#checked-playback) and uses the shared default timeouts: 2 s for the first readback element and 2 s for later idle gaps. Finite browser-triggered streams also have a 10 s streamer-completion timeout. An HTTP `504` response identifies the wait that expired: transmission, force-trigger readiness, readback or streamer completion.
 
 The header also includes a **Reset hardware** button. That action reapplies the tracked clock source and PLL settings, resets the streamer core, readback encoder, and counters, remeasures the clocks, and reapplies the current web-managed trigger, combiner, and output-override settings so the browser state is preserved across the reset. If the tracked clock source came from an unmanaged startup/raw selector state, that exact state is preserved instead of being coerced to `int_clk`.
 

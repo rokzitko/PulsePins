@@ -20,8 +20,9 @@ The command:
 * selects the requested clock source, then applies any requested PLL profiles
 * programs the streamer initial output value, defaulting to `0`
 * asserts the physical output enable (`oe`)
+* selects FIFO input on streamer 1 and disables output gating
 * restores the streamer's software-visible control word to its persistent defaults
-* pulses the streamer reset bit
+* pulses the streamer reset bit, invalidating all replay slots
 
 This is a streamer/runtime reset, not a bitstream reload. It does not reprogram `pulsepins.rbf`, and it does not directly reset readback or counter state.
 

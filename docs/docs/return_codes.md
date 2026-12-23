@@ -19,7 +19,7 @@ Streaming-oriented commands use the shared workflow in [`c++/ppworkflow.hh`]({{ 
 
 Streamer playback completion waits have an internal timeout. The wait ends on clean `done` or a latched `buffer_error`; if neither status appears within the internal limit, the command sets `RC_TIMEOUT`, reports `timed out waiting for streamer completion (10 s internal limit)`, aborts the active streamer by asserting `stop` and pulsing streamer reset, and skips the normal post-completion checks.
 
-Readback timeouts that happen during `-check` set both `RC_TIMEOUT` and `RC_ERROR_CHECK`.
+Readback timeouts during `-check` set both `RC_TIMEOUT` and `RC_ERROR_CHECK`. The shared workflow also aborts on a transmission or trigger-readiness timeout, a checked readback timeout, or an exception after queueing starts. This applies to `-dont_wait` failures too. A recording deadline during `ppread` or `-read` ends capture normally; detected data loss sets `RC_ERROR_OVERFLOW`.
 
 [ppinfo](ppinfo.md) returns `RC_ERROR_CHECK` (4) for a system ID or ABI mismatch. It rejects `-ignore-errors`.
 

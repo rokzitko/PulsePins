@@ -63,6 +63,11 @@ dut(
 .empty
 );
 
+wire [WIDTH_TOTAL-1:0] cov_din = dut.proc.din;
+wire cov_valid = dut.proc.din_valid, cov_ready = dut.proc.din_ready, cov_output = dut.proc.dout_valid;
+wire cov_output_ready = dut.proc.dout_ready, cov_active = dut.proc.active, cov_infinite = dut.proc.infinite;
+`include "../tb_preprocessor/scenarios.svh"
+
 logic [WIDTH_TOTAL-1:0] expected_queue[$];
 int expected_count = 0;
 int received_count = 0;
@@ -197,8 +202,4 @@ end
 initial #100000 $fatal(1, "timeout: received=%0d expected=%0d producer=%b reader=%b",
   received_count, expected_count, producer_done, reader_done);
 
-wire [WIDTH_TOTAL-1:0] cov_din = dut.proc.din;
-wire cov_valid = dut.proc.din_valid, cov_ready = dut.proc.din_ready, cov_output = dut.proc.dout_valid;
-wire cov_output_ready = dut.proc.dout_ready, cov_active = dut.proc.active, cov_infinite = dut.proc.infinite;
-`include "../tb_preprocessor/scenarios.svh"
 endmodule: tb5_input

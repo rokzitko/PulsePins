@@ -26,6 +26,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "include/doctest.h"
 
+#include "basic_multi_dma.hh"
 #include "elements.hh"
 #include "freq_meter.hh"
 #include "MCP9808.hh"
@@ -279,6 +280,79 @@ struct CountingTransport {
   void report() {}
   void send_sequence(const Sequence &) {
     send_calls++;
+  }
+};
+
+struct PlaybackControl : FakeTriggerActivationControl {
+  using FakeTriggerActivationControl::FakeTriggerActivationControl;
+  int wait_rc = RC_OK;
+  int waits = 0;
+  bool fail_qout = false;
+  value_t get_qout_streamer() { return 0; }
+  value_t get_qout() {
+    if (fail_qout)
+      throw std::runtime_error("qout failed");
+    return 1;
+  }
+  int wait_to_complete(const Verbosity &) { waits++; return wait_rc; }
+  void statistics() {}
+  int get_input_fifo1_ctr_in() { return 1; }
+  int get_input_fifo1_ctr_out() { return 1; }
+  int get_input_fifo2_ctr_in() { return 1; }
+  int get_input_fifo2_ctr_out() { return 1; }
+  bool get_overflow() { return false; }
+  bool buffer_error() { return false; }
+  int get_crc32() { return 42; }
+};
+
+struct PlaybackReadback {
+  bool timed_out = false;
+  bool fail = false;
+  bool lost_data = false;
+  bool mismatch = false;
+  bool required = false;
+  bool extra = false;
+  bool dumped = false;
+  void check_fill_status() {}
+  bool filled() { return extra; }
+  bool check(Sequence, const ReadbackTimeoutPolicy &, bool require_sample) {
+    required = require_sample;
+    if (fail)
+      throw ReadbackException("read failed");
+    if (lost_data)
+      throw ReadbackOverflow();
+    return !timed_out && !mismatch;
+  }
+  bool last_operation_timed_out() { return timed_out; }
+  bool overflow() { return lost_data; }
+  int get_crc32() { return 42; }
+  void read_all(const ReadbackTimeoutPolicy &) {
+    dumped = true;
+    if (lost_data)
+      throw ReadbackOverflow();
+  }
+};
+
+struct PlaybackCounters {
+  void latch_all() {}
+  void short_report() {}
+};
+
+struct FakeDMA {
+  bool fail_start = false;
+  bool fail_status = false;
+  bool fail_wait = false;
+  template<typename Start>
+  void transfer_with_start(size_t, size_t, std::optional<size_t>, size_t, Start start) {
+    if (fail_start)
+      throw std::runtime_error("submission failed");
+    start();
+    if (fail_wait)
+      throw StallTimeout("transfer stalled");
+  }
+  void check_transfer() {
+    if (fail_status)
+      throw std::runtime_error("DMA failed");
   }
 };
 
@@ -1272,21 +1346,21 @@ TEST_CASE("Sequence length and data_size count only regular elements") {
   CHECK(seq.data_size() == 2);
 }
 
-TEST_CASE("merge preserves regular control semantics") {
+TEST_CASE("merge preserves stores and repeated update operations") {
   Sequence seq;
   seq.push_back(el(NoStrobe(2), BitSet(0x03)).store(1));
   seq.push_back(el(NoStrobe(3), BitSet(0x03)).store(1));
-
-  Sequence expected;
-  el merged(NoStrobe(5), BitSet(0x03));
-  merged.store(1);
-  expected.push_back(merged);
-
-  const auto result = seq.merge();
-  REQUIRE(result.size() == 1);
-  CHECK(result == expected);
-  CHECK(result[0].updated_value(0x01) == expected[0].updated_value(0x01));
-  CHECK(result[0].desc() == expected[0].desc());
+  seq.push_back(el(2, 7).store(0));
+  seq.push_back(el(3, 7).store(0));
+  seq.push_back(el(Replay{}, 1, 1));
+  seq.push_back(el(1, BitFlip(1)));
+  seq.push_back(el(1, BitFlip(1)));
+  seq.push_back(el::from_regular_token("sl", 1, 1));
+  seq.push_back(el::from_regular_token("sl", 1, 1));
+  CHECK(seq.merge() == seq);
+  CHECK(infer_sequence_final_output(seq.merge(), 0) == 28);
+  const Sequence gap{el(NoStrobe(2), 7), el(NoStrobe(3), 7)};
+  CHECK(gap.merge() == Sequence{el(NoStrobe(5), 7)});
 }
 
 TEST_CASE("merge keeps adjacent regular elements with different control separate") {
@@ -1952,18 +2026,91 @@ TEST_CASE("prepare_sequence_for_streaming rejects non-terminal explicit final te
     std::runtime_error);
 }
 
-TEST_CASE("drop_count0 removes only zero-count elements") {
-  Sequence seq;
-  seq.push_back(el(0, 0x10));
-  seq.push_back(el(3, 0x11));
-  seq.push_back(el(0, 0x12));
-  seq.push_back(el(4, 0x13));
+TEST_CASE("execution skips zero-count updates and separates state from qualified readback") {
+  Sequence seq{
+    el(0, 1), el(1, BitSet(2)), el(NoStrobe(0), 4), el(2, 2),
+    el(NoStrobe(3), 1), el(1, 2), el(NoStrobe(1), 4), el(1, BitSet(1))};
+  CHECK(infer_sequence_final_output(seq, 0) == 5);
+  CHECK(seq.convert_to_BitLoad().front() == el(1, 2));
+  convert_for_readback_check(seq);
+  const Sequence expected{el(3, 2), el(1, 2), el(1, 5)};
+  CHECK(seq == expected);
+}
 
-  drop_count0(seq);
+TEST_CASE("stores do not update output and replays execute the current slot contents") {
+  Sequence seq{el(1, 1), el(1, 2).store(0)};
+  CHECK(infer_sequence_final_output(seq, 0) == 1);
+  seq.push_back(el(3, BitFlip(2)).store(0));
+  seq.push_back(el(0, 0).store(1));
+  seq.push_back(el(Replay{}, 2, 2));
+  seq.push_back(el(2, 7).store(0));
+  seq.push_back(el(3, 7).store(0));
+  seq.push_back(el(Replay{}, 1, 1));
+  seq.push_back(el(Replay{}, 0, 0));
+  seq.push_back(el(Replay{}, 8, 0));
+  seq.push_back(el::final_with_value(BitFlip(1)));
+  CHECK(infer_sequence_final_output(seq, 0) == 6);
+  const Sequence expected{el(1, 1), el(3, 3), el(3, 1), el(3, 7), seq.back()};
+  CHECK(seq.convert_to_BitLoad() == expected);
+  convert_for_readback_check(seq);
+  CHECK(seq == expected);
+}
 
-  REQUIRE(seq.size() == 2);
-  CHECK(seq[0] == el(3, 0x11));
-  CHECK(seq[1] == el(4, 0x13));
+TEST_CASE("replay validates initialized slots and bounds expansion before playback") {
+  ScopedEnvVar env("PP_RANDOM_FINAL", std::nullopt);
+  Sequence seq{el(1, 42).store(1), el(Replay{}, 1, 2)};
+  CHECK_THROWS_WITH_AS(
+    prepare_playback(seq, make_input({"-t", "1"}), 0, false), "Replay references uninitialized slot 0", std::runtime_error);
+  seq = Sequence{el(1, 42).store(0), el(Replay{}, 0, 1), el(3)};
+  CHECK_FALSE(infer_sequence_final_output(seq, 0).has_value());
+  CHECK_THROWS_AS(convert_for_readback_check(seq), std::runtime_error);
+  seq = Sequence{el(1, BitFlip(1)).store(0), el(Replay{}, UINT32_MAX, 1)};
+  CHECK(infer_sequence_final_output(seq, 0) == 1);
+  CHECK_THROWS_AS(convert_for_readback_check(seq), std::length_error);
+}
+
+TEST_CASE("readback splits saturated runs and preserves boundaries across replay gaps") {
+  Sequence seq{
+    el(UINT32_MAX-1, 1), el(3, 1), el(2, 1).store(0), el(NoStrobe(2), 1).store(1),
+    el(Replay{}, 2, 2), el(UINT32_MAX, 1), el(1, 1)};
+  convert_for_readback_check(seq);
+  const Sequence expected{el(UINT32_MAX, 1), el(4, 1), el(2, 1), el(UINT32_MAX, 1), el(1, 1)};
+  CHECK(seq == expected);
+  seq = Sequence{el(2, 3).store(0), el(Replay{}, UINT32_MAX, 1)};
+  convert_for_readback_check(seq);
+  const Sequence repeated{el(UINT32_MAX, 3), el(UINT32_MAX, 3)};
+  CHECK(seq == repeated);
+}
+
+TEST_CASE("trigger conditions, retrigger gaps and PRNG samples follow decoder state") {
+  Sequence seq{
+    el(1, 1, true), el(1, 1), el(Retrig{}, 0), el(1, 1, true), el(2, BitSet(1)),
+    el(PseudoRandom{}, 0), el(PseudoRandom{}, 1), el(1, BitFlip(1))};
+  CHECK(infer_sequence_final_output(seq, 0) == (DATA_MASK ^ 1));
+  convert_for_readback_check(seq);
+  const Sequence expected{el(1, 1), el(2, 1), el(1, DATA_MASK), el(1, DATA_MASK ^ 1)};
+  CHECK(seq == expected);
+}
+
+TEST_CASE("stored PRNG advances only on emission and an explicit load restores an unknown final") {
+  Sequence seq{el(PseudoRandom{}, 2).store(0), el(Replay{}, 2, 1)};
+  const Sequence samples{el(PseudoRandom{}, 4)};
+  CHECK(seq.convert_to_BitLoad() == samples.convert_to_BitLoad());
+  CHECK(infer_sequence_final_output(seq, 0) == seq.convert_to_BitLoad().back().value());
+  seq = Sequence{el(PseudoRandom{}, UINT32_MAX), el(2, BitFlip(1))};
+  CHECK_FALSE(infer_sequence_final_output(seq, 0).has_value());
+  CHECK_THROWS_AS(seq.convert_to_BitLoad(), std::length_error);
+  seq.push_back(el(7));
+  CHECK(infer_sequence_final_output(seq, 0) == 7);
+}
+
+TEST_CASE("checked no-strobe-only programs wait for data while empty programs can complete") {
+  ScopedEnvVar env("PP_RANDOM_FINAL", std::nullopt);
+  const auto suppressed = prepare_playback(Sequence{el(NoStrobe(3), 7)}, make_input({}), 0, true);
+  CHECK(suppressed.final == 7);
+  CHECK(suppressed.reference.data_size() == 0);
+  CHECK(suppressed.require_sample);
+  CHECK_FALSE(prepare_playback(Sequence{el(0, 7)}, make_input({}), 0, true).require_sample);
 }
 
 TEST_CASE("convert_for_readback_check normalizes effective output stream") {
@@ -2150,7 +2297,7 @@ TEST_CASE("force trigger waits for output FIFO data") {
   Verbosity verbosity;
   verbosity.verbose = false;
 
-  const auto rc = activate_trigger(control, make_input({}), force_trigger, verbosity, 5);
+  const auto rc = activate_trigger(control, playback_options(make_input({}), force_trigger), verbosity, 5);
 
   CHECK(rc == RC_OK);
   CHECK(control.output_counter_reads == 3);
@@ -2164,7 +2311,7 @@ TEST_CASE("force trigger readiness accepts terminator-only stream") {
   Verbosity verbosity;
   verbosity.verbose = false;
 
-  const auto rc = activate_trigger(control, make_input({}), force_trigger, verbosity, 0);
+  const auto rc = activate_trigger(control, playback_options(make_input({}), force_trigger), verbosity, 0);
 
   CHECK(rc == RC_OK);
   CHECK(control.output_counter_reads == 1);
@@ -2177,7 +2324,7 @@ TEST_CASE("force trigger readiness timeout does not assert trigger") {
   Verbosity verbosity;
   verbosity.verbose = false;
 
-  const auto rc = activate_trigger(control, make_input({}), force_trigger, verbosity, 0);
+  const auto rc = activate_trigger(control, playback_options(make_input({}), force_trigger), verbosity, 0);
 
   CHECK(rc == RC_TIMEOUT);
   CHECK(control.output_counter_reads == 1);
@@ -2185,12 +2332,97 @@ TEST_CASE("force trigger readiness timeout does not assert trigger") {
   CHECK(control.trigger_enable_calls == 0);
 }
 
-TEST_CASE("streamer timeout abort stops forced-trigger output and resets streamer") {
-  FakeTriggerActivationControl control;
+TEST_CASE("playback validates options and execution before touching transport or trigger") {
+  ScopedEnvVar env("PP_RANDOM_FINAL", std::nullopt);
+  PlaybackControl control;
+  CountingTransport transport;
+  PlaybackReadback rb;
+  PlaybackCounters ctr;
   Verbosity verbosity;
-  verbosity.verbose = false;
+  const Sequence seq{el(1, 1)};
+  CHECK_THROWS(play_sequence(transport, control, rb, ctr, seq, make_input({"-delay", "-1"}), true, verbosity));
+  CHECK_THROWS(play_sequence(transport, control, rb, ctr, seq, make_input({"-hard-timeout", "0"}), true, verbosity));
+  CHECK_THROWS(play_sequence(transport, control, rb, ctr, Sequence{el(Replay{}, 1, 1)}, make_input({}), true, verbosity));
+  const Sequence infinite{el(1, 1).store(0), el(Replay{}, 0, 1)};
+  CHECK_THROWS(play_sequence(transport, control, rb, ctr, infinite, make_input({"-check"}), true, verbosity));
+  CHECK(transport.send_calls == 0);
+  CHECK(control.trigger_force_calls == 0);
+  CHECK(control.stop_true_calls == 0);
+  CHECK(control.reset_streamer_calls == 0);
+}
 
-  abort_streamer_after_timeout(control, force_trigger, verbosity);
+TEST_CASE("playback aborts partial transmission, readiness, readback and completion failures") {
+  ScopedEnvVar env("PP_RANDOM_FINAL", std::nullopt);
+  ScopedStreamCapture capture(std::cout);
+  PlaybackControl control{{{1, 0}, {1, 1}}};
+  CountingTransport transport;
+  PlaybackReadback rb;
+  PlaybackCounters ctr;
+  Verbosity verbosity;
+  const Sequence seq{el(1, 1)};
+  const auto input = make_input({"-check"});
+  SUBCASE("timeout during transmission") {
+    ThrowingTransport stalled;
+    const auto result = play_sequence(stalled, control, rb, ctr, seq, input, true, verbosity);
+    CHECK(result.rc == RC_TIMEOUT);
+    CHECK(result.phase == PlaybackPhase::transmission);
+    CHECK(control.trigger_force_calls == 0);
+  }
+  SUBCASE("no primed output FIFO") {
+    control.output_fifo_samples.clear();
+    const auto result = play_sequence(transport, control, rb, ctr, seq, input, true, verbosity, 0);
+    CHECK(result.rc == RC_TIMEOUT);
+    CHECK(result.phase == PlaybackPhase::trigger);
+    CHECK(control.trigger_force_calls == 0);
+  }
+  SUBCASE("readback timeout") {
+    rb.timed_out = true;
+    const auto result = play_sequence(transport, control, rb, ctr, seq, input, true, verbosity);
+    CHECK(result.rc == (RC_ERROR_CHECK | RC_TIMEOUT));
+    CHECK(result.phase == PlaybackPhase::readback);
+    CHECK(control.waits == 0);
+  }
+  SUBCASE("readback failure with dont_wait") {
+    rb.mismatch = true;
+    const auto result = play_sequence(transport, control, rb, ctr, seq, make_input({"-check", "-dont_wait"}), true, verbosity);
+    CHECK(result.rc == RC_ERROR_CHECK);
+  }
+  SUBCASE("unexpected read error") {
+    rb.fail = true;
+    CHECK_THROWS_AS(play_sequence(transport, control, rb, ctr, seq, input, true, verbosity), ReadbackException);
+  }
+  SUBCASE("capture overflow") {
+    rb.lost_data = true;
+    const auto result = play_sequence(transport, control, rb, ctr, seq, input, true, verbosity);
+    CHECK(result.rc == RC_ERROR_OVERFLOW);
+    CHECK(control.waits == 0);
+  }
+  SUBCASE("overflow while dumping an infinite replay") {
+    rb.lost_data = true;
+    const Sequence infinite{el(1, 1).store(0), el(Replay{}, 0, 1)};
+    const auto dump = make_input({"-read", "-timeout", "-1.0", "-dont_wait"});
+    const auto result = play_sequence(transport, control, rb, ctr, infinite, dump, true, verbosity);
+    CHECK(rb.dumped);
+    CHECK(result.rc == RC_ERROR_OVERFLOW);
+    CHECK(result.phase == PlaybackPhase::readback);
+    CHECK(control.waits == 0);
+  }
+  SUBCASE("unexpected readback after the checker drained its reference") {
+    rb.extra = true;
+    const auto result = play_sequence(transport, control, rb, ctr, seq, input, true, verbosity);
+    CHECK(result.rc == RC_ERROR_CHECK);
+    CHECK(result.phase == PlaybackPhase::verification);
+  }
+  SUBCASE("completion timeout") {
+    control.wait_rc = RC_TIMEOUT;
+    const auto result = play_sequence(transport, control, rb, ctr, seq, input, true, verbosity);
+    CHECK(result.rc == RC_TIMEOUT);
+    CHECK(result.phase == PlaybackPhase::completion);
+  }
+  SUBCASE("exception during final checks") {
+    control.fail_qout = true;
+    CHECK_THROWS_AS(play_sequence(transport, control, rb, ctr, seq, input, true, verbosity), std::runtime_error);
+  }
 
   CHECK(control.stop_true_calls == 1);
   CHECK(control.stop_false_calls == 0);
@@ -2198,15 +2430,18 @@ TEST_CASE("streamer timeout abort stops forced-trigger output and resets streame
   CHECK(control.trigger_clear_calls == 1);
   CHECK(control.trigger_disable_calls == 0);
   CHECK(control.reset_streamer_calls == 1);
-  CHECK(control.status_reports == 1);
 }
 
-TEST_CASE("streamer timeout abort stops armed-trigger output and resets streamer") {
+TEST_CASE("playback abort disarms external triggering and resets even if stopping fails") {
+  struct StopFailure : FakeTriggerActivationControl {
+    void stop(bool) { throw std::runtime_error("stop failed"); }
+  };
+  StopFailure faulty;
+  { PlaybackSession session(faulty, false); }
+  CHECK(faulty.trigger_disable_calls == 1);
+  CHECK(faulty.reset_streamer_calls == 1);
   FakeTriggerActivationControl control;
-  Verbosity verbosity;
-  verbosity.verbose = false;
-
-  abort_streamer_after_timeout(control, do_not_force_trigger, verbosity);
+  { PlaybackSession session(control, false); }
 
   CHECK(control.stop_true_calls == 1);
   CHECK(control.stop_false_calls == 0);
@@ -2214,7 +2449,187 @@ TEST_CASE("streamer timeout abort stops armed-trigger output and resets streamer
   CHECK(control.trigger_clear_calls == 0);
   CHECK(control.trigger_disable_calls == 1);
   CHECK(control.reset_streamer_calls == 1);
-  CHECK(control.status_reports == 1);
+}
+
+TEST_CASE("trigger stimulus starts only after successful transmission and arming") {
+  ScopedEnvVar env("PP_RANDOM_FINAL", std::nullopt);
+  ScopedStreamCapture capture(std::cout);
+  PlaybackControl control;
+  PlaybackReadback rb;
+  PlaybackCounters ctr;
+  Verbosity verbosity;
+  const Sequence seq{el(1, 1, true), el(1, 1)};
+  const auto input = make_input({"-dont_wait"});
+  int calls = 0;
+  auto stimulus = [&] {
+    CHECK(control.trigger_enable_calls == 1);
+    calls++;
+  };
+  ThrowingTransport stalled;
+  CHECK(play_sequence(stalled, control, rb, ctr, seq, input, false, verbosity, 0, stimulus).rc == RC_TIMEOUT);
+  CHECK(calls == 0);
+  CHECK(control.trigger_disable_calls == 1);
+  CountingTransport transport;
+  CHECK(play_sequence(transport, control, rb, ctr, seq, input, false, verbosity, 0, stimulus).rc == RC_OK);
+  CHECK(calls == 1);
+  CHECK(control.trigger_disable_calls == 1);
+}
+
+TEST_CASE("successful playback preserves requested asynchronous operation and caller data") {
+  ScopedEnvVar env("PP_RANDOM_FINAL", std::nullopt);
+  ScopedStreamCapture capture(std::cout);
+  PlaybackControl control{{{1, 0}, {1, 1}}};
+  CountingTransport transport;
+  PlaybackReadback rb;
+  PlaybackCounters ctr;
+  Verbosity verbosity;
+  Sequence seq{el(1, BitSet(1))};
+  const auto original = seq;
+  SUBCASE("finite") {
+    CHECK(play_sequence(transport, control, rb, ctr, seq, make_input({"-check"}), true, verbosity).rc == RC_OK);
+    CHECK(control.trigger_clear_calls == 1);
+    CHECK(control.waits == 1);
+    CHECK(rb.required);
+  }
+  SUBCASE("asynchronous forced") {
+    CHECK(play_sequence(transport, control, rb, ctr, seq, make_input({"-dont_wait"}), true, verbosity).rc == RC_OK);
+    CHECK(control.trigger_force_calls == 1);
+    CHECK(control.trigger_clear_calls == 0);
+    CHECK(control.waits == 0);
+  }
+  SUBCASE("asynchronous armed") {
+    CHECK(play_sequence(transport, control, rb, ctr, seq, make_input({"-dont_wait"}), false, verbosity).rc == RC_OK);
+    CHECK(control.trigger_enable_calls == 1);
+    CHECK(control.trigger_disable_calls == 0);
+  }
+  SUBCASE("infinite replay with bounded readback dump") {
+    const auto dump = make_input({"-read", "-timeout", "-1.0", "-dont_wait"});
+    const Sequence infinite{el(1, 1).store(0), el(Replay{}, 0, 1)};
+    CHECK(play_sequence(transport, control, rb, ctr, infinite, dump, true, verbosity).rc == RC_OK);
+    CHECK(rb.dumped);
+    CHECK(control.trigger_clear_calls == 0);
+    CHECK(control.waits == 0);
+  }
+  CHECK(seq == original);
+  CHECK(control.stop_true_calls == 0);
+  CHECK(control.reset_streamer_calls == 0);
+}
+
+TEST_CASE("capture deadlines are distinct from overflow and read failures") {
+  struct Source {
+    int available = 0;
+    bool lost = false;
+    bool fail = false;
+    bool filled() { return available > 0; }
+    bool overflow() { return lost; }
+    el read() {
+      if (fail)
+        throw ReadbackException("incomplete FIFO element");
+      available--;
+      return el(2, 1);
+    }
+  } source;
+  Sequence captured;
+  auto receive = [&](ReadbackTimeoutPolicy policy) {
+    return readback_detail::receive(source, policy, [&](el e) { captured.push_back(e); }, [] { return false; });
+  };
+  const auto bounded = checked_readback_timeout_policy(0.001);
+  CHECK(receive(bounded) == ReadbackEnd::first_timeout);
+  source.available = 1;
+  CHECK(receive(bounded) == ReadbackEnd::idle_timeout);
+  CHECK(captured.size() == 1);
+  CHECK(receive(checked_readback_timeout_policy(-0.001)) == ReadbackEnd::total_timeout);
+  CHECK_FALSE(checked_readback_timeout_policy(0).enabled());
+  source.lost = true;
+  CHECK_THROWS_AS(receive({}), ReadbackOverflow);
+  source.lost = false;
+  source.available = 1;
+  source.fail = true;
+  CHECK_THROWS_WITH_AS(receive(bounded), "incomplete FIFO element", ReadbackException);
+  source.fail = false;
+  source.available = 3;
+  const auto end = readback_detail::receive(source, bounded, [&](el e) { captured.push_back(e); }, [] { return true; });
+  CHECK(end == ReadbackEnd::complete);
+  CHECK(source.available == 2);
+  CHECK(captured.size() == 2);
+}
+
+TEST_CASE("FIFO bring-up replaces persistent DMA selection and disables stale gates before reset") {
+  struct Mux {
+    int selected = 2;
+    void channel(int n) { selected = n; }
+  } mux;
+  struct Control {
+    bool gated = true;
+    void gating(bool enabled, bool input, trigger_t mask) { gated = enabled || input || mask; }
+    void reset_with_wait(std::function<void()> wait) { wait(); }
+  } sc;
+  int resets = 0;
+  auto wait = [&] {
+    CHECK(mux.selected == 1);
+    CHECK_FALSE(sc.gated);
+    resets++;
+  };
+  reset_streamer_input(sc, wait, &mux);
+  sc.gating(true, true, 1);
+  reset_streamer_input(sc, wait);
+  CHECK(resets == 2);
+}
+
+TEST_CASE("all DMA descriptors fit the staging area, address registers and complete records") {
+  constexpr size_t n = BYTES_TOTAL;
+  constexpr size_t capacity = n*4;
+  CHECK_NOTHROW(streamer_dma::validate_transfer(0x20000000, capacity, n*3, 5, n*3, n));
+  CHECK_NOTHROW(streamer_dma::validate_transfer(0x20000000, capacity, capacity, 0, std::nullopt, 0));
+  CHECK_THROWS(streamer_dma::validate_transfer(0, capacity, 0, 1, std::nullopt, 0));
+  CHECK_THROWS(streamer_dma::validate_transfer(0, capacity, n*5, 1, std::nullopt, 0));
+  CHECK_THROWS(streamer_dma::validate_transfer(0, capacity, n+1, 1, std::nullopt, 0));
+  CHECK_THROWS(streamer_dma::validate_transfer(0, capacity, n, 2, n*3, n*2));
+  CHECK_THROWS(streamer_dma::validate_transfer(0, capacity, n, 2, 1, n));
+  CHECK_THROWS(streamer_dma::validate_transfer(0, capacity, n, 2, n, 0));
+  CHECK_THROWS(streamer_dma::validate_transfer(0, capacity, n, 0, n, n));
+  CHECK_THROWS(streamer_dma::validate_transfer(0, capacity, n, 1, std::nullopt, n));
+  CHECK_THROWS(streamer_dma::validate_sdram_range(UINTPTR_MAX - 3, capacity, n, n));
+  CHECK_THROWS(streamer_dma::validate_sdram_range(UINT32_MAX - 3, capacity, 0, n));
+  CHECK_THROWS(streamer_dma::validate_sdram_range(0, SIZE_MAX, n, SIZE_MAX));
+  CHECK_THROWS(streamer_dma::validate_sdram_range(0, SIZE_MAX, 0, size_t{MSGDMA_1_DESCRIPTOR_SLAVE_MAX_BYTE} + n));
+  CHECK_THROWS(c_dma::validate_range(0, uint64_t{1} << 32));
+  CHECK_THROWS(c_dma::validate_range(uint64_t{1} << 32, 1));
+  CHECK_NOTHROW(c_dma::validate_range(UINT32_MAX, 1));
+}
+
+TEST_CASE("DMA trigger is synchronous, readiness guarded and cancelled on failure") {
+  FakeDMA dma;
+  PlaybackControl control{{{0, 0}, {1, 0}}};
+  Verbosity verbosity;
+  verbosity.verbose = false;
+  SUBCASE("failed submission") {
+    dma.fail_start = true;
+    CHECK_THROWS(play_dma_sequence(dma, control, verbosity, BYTES_TOTAL));
+  }
+  SUBCASE("failed DMA even with FIFO ready") {
+    control.output_fifo_samples = {{1, 0}};
+    dma.fail_status = true;
+    CHECK_THROWS(play_dma_sequence(dma, control, verbosity, BYTES_TOTAL));
+  }
+  SUBCASE("readiness timeout") {
+    CHECK_THROWS_AS(play_dma_sequence(dma, control, verbosity, BYTES_TOTAL, 1, std::nullopt, 0), StallTimeout);
+  }
+  SUBCASE("failure after triggering") {
+    dma.fail_wait = true;
+    CHECK_THROWS_AS(play_dma_sequence(dma, control, verbosity, BYTES_TOTAL), StallTimeout);
+  }
+  SUBCASE("success") {
+    CHECK(play_dma_sequence(dma, control, verbosity, BYTES_TOTAL) == RC_OK);
+    CHECK(control.output_counter_reads == 2);
+    CHECK(control.trigger_force_calls == 1);
+    CHECK(control.trigger_clear_calls == 1);
+    CHECK(control.reset_streamer_calls == 0);
+    return;
+  }
+  CHECK(control.trigger_force_calls == (dma.fail_wait ? 1 : 0));
+  CHECK(control.trigger_clear_calls == 1);
+  CHECK(control.reset_streamer_calls == 1);
 }
 
 TEST_CASE("ppwebgui trigger defaults to internal mode") {

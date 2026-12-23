@@ -6,6 +6,9 @@ and expands finite replay requests independently, comparing every accepted
 pass/discard commands, randomized replay lengths/repetitions, and reset during
 both finite and infinite replay. Infinite replay has a bounded checked prefix;
 reset cancels the remaining stream, after which a fresh marker must be delivered.
+Before the marker, the bench checks that stale slot zero, an infinite replay
+with a missing middle slot, and an oversized length with a valid low nibble
+are all discarded without output or backpressure.
 
 Required scenario counters observe accepted commands and output handshakes.
 `test5` must reach every storage position, pass/discard, length-one and

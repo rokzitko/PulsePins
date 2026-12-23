@@ -102,6 +102,8 @@ These settings apply to all four streamers. The record format and counts stay th
 
 [`preprocessor.sv`]({{ source_file("ip/streamer/preprocessor.sv") }}) stores up to eight encoded records between the two input FIFOs. A replay command prefetches slot zero on the command edge. The first record is available on the next cycle, followed by one record per ready cycle, including across repetition boundaries. Backpressure holds the current word and position. A repetition count of zero repeats indefinitely; a length of zero emits nothing.
 
+Reset invalidates all eight slots. A store marks its slot valid even when the stored count is zero. If any slot in the requested prefix is invalid, or the length exceeds eight, hardware consumes the replay command without emitting any records. Host playback checks slot initialization before transmission.
+
 ### 4. Output-domain crossing
 
 Decoded output updates are written into [`output_fifo.sv`]({{ source_file("ip/streamer/output_fifo.sv") }}) in the control clock domain and read out in `streamer_clk`.

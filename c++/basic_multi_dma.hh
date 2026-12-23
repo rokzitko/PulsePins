@@ -29,6 +29,16 @@
 #include "st_mux.hh"
 #include "combiner.hh"
 
+// Neither the input mux nor the gate register is cleared by a streamer
+// reset. Explicit gates (ppfg) are programmed after this bring-up step.
+template<typename Control, typename Wait, typename Mux = st_mux>
+inline void reset_streamer_input(Control &sc, Wait wait, Mux *fifo_mux = nullptr) {
+  if (fifo_mux)
+    fifo_mux->channel(1);
+  sc.gating(false, false, 0);
+  sc.reset_with_wait(wait);
+}
+
 // Minimal host-side view of one streamer instance plus its FIFO transport.
 class basic_streamer {
 public:
@@ -75,8 +85,8 @@ public:
     set_initial_value_opts(resolve_streamer_options(input, param_name), param_name);
   }
 
-  void reset_for_active_clock(const int periods = 2) {
-    sc.reset_with_wait([this, periods] { fpga.sleep_for_at_least_n_streamer_periods(periods); });
+  void reset_for_active_clock(const int periods = 2, st_mux *fifo_mux = nullptr) {
+    reset_streamer_input(sc, [this, periods] { fpga.sleep_for_at_least_n_streamer_periods(periods); }, fifo_mux);
   }
 };
 
@@ -85,6 +95,10 @@ class streamer : public basic_streamer {
 public:
   FPGA &fpga;
   st_mux mux; // Avalon ST multiplexer; default is channel 1 (FIFO)
+
+  void reset_for_fifo_playback() {
+    reset_for_active_clock(2, &mux);
+  }
 
   streamer(const StreamerOptions &opts,
             FPGA &_fpga,
@@ -95,15 +109,14 @@ public:
       // Bring-up order matters:
       //   1. program the idle output value
       //   2. ensure physical outputs are enabled
-      //   3. select the FIFO transport path; the mux state can persist across commands
-      //   4. restore the single-stream output combiner route
+      //   3. restore the single-stream output combiner route
+      //   4. select the FIFO transport path and disable gating
       //   5. reset the streamer core so it starts from that known idle state
       fpga.streamer_done_config(0b0000, 0b0000);
       basic_streamer::set_initial_value_opts(opts);
       fpga.output_enable(true);
-      mux.channel(1);
       combiner(fpga.dev_h2f, address_map::h2f::combiner_qout, "combiner_qout").reset_passthrough();
-      reset_for_active_clock();
+      reset_for_fifo_playback();
       fpga.streamer_done_config(0b0001, 0b0001);
       fpga.sleep_for_at_least_n_streamer_periods(4);
     }
@@ -168,8 +181,9 @@ public:
       // single-stream helper.
       fpga.streamer_done_config(0b0000, 0b0000);
       fpga.output_enable(true);
+      st_mux mux(fpga.dev_h2f, fpga.v, address_map::h2f::st_mux_1);
       s1.set_initial_value_opts(s1_opts, "-i1");
-      s1.reset_for_active_clock();
+      s1.reset_for_active_clock(2, &mux);
       s2.set_initial_value_opts(s2_opts, "-i2");
       s2.reset_for_active_clock();
       s3.set_initial_value_opts(s3_opts, "-i3");

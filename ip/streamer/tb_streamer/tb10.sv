@@ -155,6 +155,8 @@ initial begin
   checker_done = 1;
 end
 
+`include "scenarios.svh"
+
 integer fh;
 
 initial begin
@@ -176,5 +178,4 @@ end
 initial #200 $fatal(1, "timeout: pretrigger=%b completion=%b samples=%0d",
   pretrigger_checked, checker_done, sample_idx);
 
-`include "scenarios.svh"
 endmodule: tb_st_10

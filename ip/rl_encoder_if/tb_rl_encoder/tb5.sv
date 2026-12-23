@@ -16,6 +16,7 @@ module tb_encoder_reference;
   wire rdreq = read_enable && ready && !empty;
   rl_encoder #(.width_counter(4), .fifo_p(5), .fifo_length(32)) dut(
     .clk, .reset, .mode, .data, .valid, .strobe, .data_clk, .element, .empty, .rdreq, .overflow);
+  `include "scenarios.svh"
   logic [W+3:0] expected [0:4095];
   int expected_count = 0, received = 0, run_length = 0, sample_count = 0, decoded_count = 0;
   logic [W-1:0] run_value;
@@ -133,5 +134,4 @@ module tb_encoder_reference;
     fh = $fopen("SUCCESS", "w"); $fclose(fh); $finish;
   end
   initial #30000 $fatal(1, "encoder reference watchdog: %0d/%0d", received, expected_count);
-  `include "scenarios.svh"
 endmodule

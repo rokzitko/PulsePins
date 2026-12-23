@@ -52,6 +52,7 @@ streamer dut(.clk, .reset, .input_data, .input_valid, .input_ready,
 int samples = 0;
 bit checker_done = 0;
 `include "check_inputs.svh"
+`include "scenarios.svh"
 
 // Reference expansion: (2 x AA, 3 x BB) repeated three times.
 always @(posedge clk) begin
@@ -123,5 +124,4 @@ end
 
 initial #200 $fatal(1, "timeout waiting for 15 replay samples and completion");
 
-`include "scenarios.svh"
 endmodule: tb_st_3

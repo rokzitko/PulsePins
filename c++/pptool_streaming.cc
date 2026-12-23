@@ -141,6 +141,7 @@ int ppfg(FPGA &fpga, const InputParser &input, const Verbosity &v)
     auto seq = seq_continuous(p, m, nr_delay, nr_pos, nr_neg, v1, v0, start0);
     if (v.veryverbose)
       seq.dump(std::cout, "| ");
+    PlaybackSession session(s.sc, autotrig);
     int rc = transmit_sequence_checked(s.fifo, s.sc, seq, v);
     if (rc != RC_OK)
       return rc;
@@ -151,6 +152,7 @@ int ppfg(FPGA &fpga, const InputParser &input, const Verbosity &v)
     } else {
       s.sc.trigger_enable();
     }
+    session.release();
     for (;;)
       pause();
   }
@@ -168,6 +170,7 @@ int ppfg(FPGA &fpga, const InputParser &input, const Verbosity &v)
 
     const count_t n_max = parse_uint32(input, "-n_max", "1");
     int rc = RC_OK;
+    PlaybackSession session(s.sc, autotrig);
     for (count_t n = 0; n_max == 0 || n < n_max; n++) {
       if (n_max == 0 || n < n_max-1)
         rc |= transmit_sequence_checked(s.fifo, s.sc, seq_retrig, v);
@@ -186,6 +189,7 @@ int ppfg(FPGA &fpga, const InputParser &input, const Verbosity &v)
         }
       }
     }
+    session.release();
   }
   return RC_OK;
 }
@@ -229,10 +233,12 @@ int ppdelay(FPGA &fpga, const InputParser &input, const Verbosity &v)
   const auto final = parse_value(input, "-t", "0");
   auto seq = seq_once(p, m, nr_delay, nr, nr_neg, v1, v0, final);
   if (v.veryverbose) seq.dump(std::cout, "| ");
+  PlaybackSession session(s.sc, do_not_force_trigger);
   const auto rc = transmit_sequence_checked(s.fifo, s.sc, seq, v);
   if (rc != RC_OK)
     return rc;
   s.sc.trigger_enable();
+  session.release();
   return RC_OK;
 }
 

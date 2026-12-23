@@ -237,7 +237,11 @@ Python method defaults match the C++ defaults for `loc.read(...)`, `loc.write(..
 
 The Python bindings expose the shared C++ sequence-preparation helpers as `pp.prepare_sequence_for_streaming(...)` and `pp.prepare_sequence_for_readback_check(...)`. These are the preferred helpers when Python code needs the same appended-final, inferred-final, and normalized readback-reference behavior as the C++ streaming workflow. `streamer_control.trigger_clear()` is also available for forced-trigger cleanup.
 
-The small helper scripts in [`python/pptool.py`]({{ source_file("python/pptool.py") }}) and [`tests/test2.py`]({{ source_file("tests/test2.py") }}) use the same conservative defaults as the shared C++ workflow: 2 s readback timeout protection and a 10 s streamer-completion timeout, with `timeout=0` disabling the readback timeout.
+`pp.prepare_checked_playback(elements, input, initial_value=0)` returns `(stream_elements, reference, expected_final, require_sample)` in one pass. Pass the reference and flag to `rb.check_playback(reference, timeout, require_sample)`. This preserves first-sample timeout behavior for no-strobe-only programs. `Sequence.convert_to_BitLoad()` expands finite programs; `Sequence.merge()` combines only adjacent loads with matching values and strobe settings. The [C++ sequence and DMA limits](cpp.md) also apply to the bindings.
+
+In [`python/pptool.py`]({{ source_file("python/pptool.py") }}), call `init()` to select FIFO input, disable gating and reset the streamer and readback path. `send_and_check()` waits up to 2 s for the FIFO to prime, then forces the trigger. A positive readback timeout (default 2 s) bounds both the first sample and later gaps. Zero disables readback deadlines and a negative timeout sets a total limit in seconds. Completion has a separate 10 s limit. The helper clears the trigger on success and stops, clears and resets on failure.
+
+`rb.capture_sequence(timeout)` returns completed runs. Like `rb.read_all(timeout)` and the lower-level `rb.check(elements, timeout)`, a positive timeout here applies only after the first element. Use a negative timeout to bound the entire capture. `rb.last_end()` returns a `pp.ReadbackEnd` value; `rb.last_operation_timed_out()` reports any deadline. Capture and check operations raise `pp.ReadbackOverflow` on data loss and propagate unexpected read failures.
 
 ## Testing expectations
 

@@ -75,10 +75,10 @@ void bind_streaming(nb::module_ &m) {
     .def("initiate_transfer", &c_dma::initiate_transfer)
     .def("enqueue", &c_dma::enqueue)
     .def("enqueue_src_addr", &c_dma::enqueue_src_addr)
-    .def("enqueue_dest_addr", nb::overload_cast<const uintmax_t, const uint32_t, const uint32_t>(&c_dma::enqueue_dest_addr))
+    .def("enqueue_dest_addr", nb::overload_cast<const uintmax_t, const uintmax_t, const uint32_t>(&c_dma::enqueue_dest_addr))
     .def("enqueue_dest_addr", nb::overload_cast<const ram_block &>(&c_dma::enqueue_dest_addr))
-    .def("send", nb::overload_cast<const uintmax_t, const uintmax_t, const uint32_t>(&c_dma::send))
-    .def("send", nb::overload_cast<const uintmax_t, const uint32_t>(&c_dma::send))
+    .def("send", nb::overload_cast<const uintmax_t, const uintmax_t, const uintmax_t>(&c_dma::send))
+    .def("send", nb::overload_cast<const uintmax_t, const uintmax_t>(&c_dma::send))
     .def("read_in_chunks", &c_dma::read_in_chunks);
 
   nb::class_<streamer_dma>(m, "streamer_dma")
@@ -133,6 +133,14 @@ void bind_streaming(nb::module_ &m) {
     .def("report", &streamer_fifo::report)
     .def("send_sequence", &streamer_fifo::send_sequence);
 
+  nb::exception<ReadbackOverflow>(m, "ReadbackOverflow", PyExc_RuntimeError);
+  nb::enum_<ReadbackEnd>(m, "ReadbackEnd")
+    .value("complete", ReadbackEnd::complete)
+    .value("first_timeout", ReadbackEnd::first_timeout)
+    .value("idle_timeout", ReadbackEnd::idle_timeout)
+    .value("total_timeout", ReadbackEnd::total_timeout)
+    .value("failure", ReadbackEnd::failure);
+
   nb::class_<readback>(m, "readback")
     .def("__init__", [](readback *self,
                          FPGA &fpga,
@@ -160,8 +168,14 @@ void bind_streaming(nb::module_ &m) {
     .def("mode", &readback::mode)
     .def("status_report", &readback::status_report)
     .def("overflow", &readback::overflow)
+    .def("last_end", &readback::last_end)
+    .def("last_operation_timed_out", &readback::last_operation_timed_out)
     .def("read", &readback::read)
+    .def("capture_sequence", nb::overload_cast<double>(&readback::capture_sequence), "timeout"_a)
     .def("read_all", static_cast<void (readback::*)(const double)>(&readback::read_all))
+    .def("check_playback", [](readback &rb, Sequence elements, double timeout, bool require_sample) {
+      return rb.check(std::move(elements), checked_readback_timeout_policy(timeout), require_sample);
+    }, "elements"_a, "timeout"_a, "require_sample"_a)
     .def("check", static_cast<bool (readback::*)(Sequence, const double)>(&readback::check));
 
   nb::class_<basic_streamer>(m, "basic_streamer")

@@ -40,12 +40,12 @@ For streamer-oriented tools, the typical execution path is:
 
 1. build or parse a `Sequence`
 2. construct a transport such as a FIFO-backed streamer or DMA-backed streamer
-3. transmit the sequence to the FPGA
+3. validate playback settings and replay slots, prepare any comparison data, then transmit the sequence to the FPGA
 4. enable or force the trigger
 5. optionally validate the readback stream
 6. wait for completion and inspect final status, counters, FIFO statistics, and [CRC32 integrity checks](readback.md#crc32-integrity-checks)
 
-That common pattern is centralized in `send_and_trig(...)` in [`ppworkflow.hh`]({{ source_file("c++/ppworkflow.hh") }}) so that behavior stays consistent across multiple tools. If the streamer-completion wait times out, the workflow aborts the active streamer by asserting `stop`, clearing or disabling the internal trigger path, and pulsing streamer reset before returning the timeout failure.
+[`ppworkflow.hh`]({{ source_file("c++/ppworkflow.hh") }}) provides `play_sequence(...)`, which returns a `PlaybackResult` with the return-code bits and execution phase. Its optional `on_armed` callback runs after successful arming and is skipped for forced playback. `send_and_trig(...)` returns just the bits. `PlaybackSession` holds a reference to the control interface from the start of transmission. On failure it attempts to stop output, deactivate the trigger and reset the streamer, even if an earlier cleanup step throws. Normal completion clears or disables the trigger. Successful asynchronous playback releases the session with the trigger still active.
 
 The startup path follows the same philosophy: `HostRuntime` centralizes executable bootstrap, CLI and environment inputs are normalized by [`options.hh`]({{ source_file("c++/options.hh") }}), then [`startup.hh`]({{ source_file("c++/startup.hh") }}) applies the resulting clock-selection and PLL settings through the `FPGA` wrapper.
 
@@ -187,10 +187,12 @@ Public member functions are:
 
 * ``size()``: total number of elements
 * ``data_size()``: number of regular elements
-* ``length()``: total duration of the sequence in units of clock periods (length)
+* ``length()``: sum of regular record counts, including stores and excluding replay expansion
 * ``dump()``: print out the entire sequence
-* ``convert_to_BitLoad()``: return a sequence where all regular (data) elements are converted to BITLOAD updates
-* ``merge()``: return a sequence where neighbouring data elements with the same value are merged together
+* ``convert_to_BitLoad(initial_value = 0)``: execute a finite program and return load records, preserving no-strobe flags, trigger stages, retrigger and final records
+* ``merge()``: combine adjacent ordinary BITLOAD records with equal values and matching strobe settings. Stores and relative operations remain separate. A combined count above `0xffffffff` raises `std::overflow_error`.
+
+[`sequence_execution.hh`]({{ source_file("c++/sequence_execution.hh") }}) models storage, replay and value updates for final-state inference and [qualified readback](readback.md#software-interface). `prepare_playback(...)` returns the transmitted sequence, optional reference, expected final value and whether the checker must wait for a sample. The model assumes the normal RTL reset state for pseudo-random data. Expansion is [bounded](ppplay.md#checked-playback); unchecked inference can return `std::nullopt` for an unreachable final or an unknown pseudo-random state. VCD export retains its [separate projection rules](sequence_format.md#representation-fidelity).
 
 Two sequences can be compared using function ``compare()`` and using ``operator==``.
 
@@ -290,10 +292,14 @@ run-length decoder using [direct memory access (DMA)](https://en.wikipedia.org/w
 * ``write_element()``: write an element at given memory location
 * ``prepare()``: write an entire sequence in the memory buffer
 * ``verify()``: verify the correctness of the sequence stored in memory
-* ``transfer()``: perform the transfer
+* ``transfer(size)``: transfer a prepared buffer, with `size` in bytes
+* ``transfer_multiple_times(size, repetitions, final_offset, final_size)``: repeat a buffer, optionally ending with a separate descriptor. Use `0` repetitions for continuous operation without a final descriptor.
+* ``transfer_with_start(...)``: run a callback once after dispatch, before waiting for DMA completion. If it throws, the transport attempts a DMA reset and propagates the failure.
 * ``send_sequence()``: high-level function for transmitting a sequence to the streamer via DMA
 
-In practical terms, ``streamer_fifo`` is the simpler CPU-driven path for short sequences, while ``streamer_dma`` prepares a memory-backed transfer and lets the DMA engine move the sequence into the hardware path.
+Streamer DMA checks all descriptors before dispatch. The base must be word-aligned, offsets and lengths must cover whole records, and lengths must be positive. Each range must fit the configured staging area, hardware byte limit and 32-bit physical address space. The generic `c_dma` interface checks nonzero lengths, register widths and range ends before descriptor writes.
+
+Single-stream and multistream FIFO bring-up select mux channel 1 on streamer 1. DMA bring-up selects channel 2 after initialization. Each high-level streamer reset disables gating; `ppfg` applies its explicit `-gate` setting afterwards. Raw register-level users control the mux and gate separately.
 
 ### System-level interfaces
 

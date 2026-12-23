@@ -16,13 +16,15 @@
 // The goal is consistent behavior across CLI entry points, so changes here should be
 // treated as policy changes for multiple commands, not as a local helper tweak.
 
+#include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
+#include <functional>
 #include <iomanip>
 #include <iostream>
 #include <optional>
 #include <stdexcept>
-#include <type_traits>
 #include <utility>
 
 #include "colors.hh"
@@ -40,39 +42,11 @@
 #include "counter.hh"
 #include "definitions.hh"
 
-inline void identity([[maybe_unused]] Sequence &e) {
-}
-
-template <std::size_t nr>
-inline void drop(Sequence &s)
-{
-  if (nr < s.size())
-    s.erase(s.begin() + nr);
-}
-
-inline void drop_count0(Sequence &s)
-{
-  for (auto it = s.begin(); it != s.end(); ) {
-    if (it->count() == 0) {
-      it = s.erase(it);
-    } else {
-      ++it;
-    }
-  }
-}
-
 inline void convert_for_readback_check(Sequence &s, const value_t initial_value = 0) {
-  auto s_new = s.convert_to_BitLoad(initial_value).merge();
-  s = std::move(s_new);
-}
-
-template<typename Convert>
-inline void convert_readback_reference(Convert convert, Sequence &elements, const value_t initial_value) {
-  if constexpr (std::is_invocable_v<Convert, Sequence&, value_t>) {
-    convert(elements, initial_value);
-  } else {
-    convert(elements);
-  }
+  s.validate_final_is_terminal();
+  Sequence reference;
+  sequence_detail::execute(s, initial_value, &reference);
+  s = std::move(reference);
 }
 
 inline constexpr double default_readback_first_element_timeout_s = 2.0;
@@ -94,6 +68,8 @@ inline ReadbackTimeoutPolicy readback_timeout_policy(const InputParser &input) {
 
   if (has_timeout) {
     const double timeout = parse_double(input, "-timeout", "0");
+    if (!std::isfinite(timeout))
+      throw std::runtime_error("-timeout must be finite.");
     if (timeout == 0.0) {
       timeout_disabled = true;
     } else if (timeout > 0.0) {
@@ -107,7 +83,7 @@ inline ReadbackTimeoutPolicy readback_timeout_policy(const InputParser &input) {
 
   if (has_hard_timeout) {
     hard_timeout = parse_time(input, "-hard-timeout", "0");
-    if (hard_timeout <= 0.0)
+    if (!std::isfinite(hard_timeout) || hard_timeout <= 0.0)
       throw std::runtime_error("-hard-timeout must be greater than zero.");
   }
 
@@ -143,25 +119,10 @@ inline el no_modify_final_output()
 inline std::optional<value_t> infer_sequence_final_output(const Sequence &elements, value_t initial_value)
 {
   elements.validate_final_is_terminal();
-  value_t current = initial_value;
-  for (const auto &e : elements) {
-    if (e.is_regular()) {
-      if (e.count() != 0)
-        current = e.updated_value(current);
-    } else if (e.is_trigger()) {
-      continue;
-    } else if (e.is_final()) {
-      return e.updated_value(current);
-    } else {
-      return std::nullopt;
-    }
-  }
-  return current;
+  return sequence_detail::execute(elements, initial_value).final;
 }
 
-inline std::optional<value_t> append_final_output(Sequence &elements,
-                                                 const InputParser &input,
-                                                 const value_t initial_value = 0)
+inline void prepare_final_record(Sequence &elements, const InputParser &input)
 {
   const bool use_t = input.exists("-t");
   const bool use_random = random_final_requested(input);
@@ -171,22 +132,18 @@ inline std::optional<value_t> append_final_output(Sequence &elements,
   if (explicit_final_output(elements)) {
     if (use_t || use_random)
       throw std::runtime_error("Sequence already contains an explicit final output; omit -t/-random_final/PP_RANDOM_FINAL or remove the final record");
-    return infer_sequence_final_output(elements, initial_value);
+  } else if (use_t) {
+    elements.push_back(el(parse_value(input, "-t", "0")));
+  } else if (use_random) {
+    elements.push_back(el(random_value()));
+  } else {
+    elements.push_back(no_modify_final_output());
   }
+}
 
-  if (use_t) {
-    const value_t final = parse_value(input, "-t", "0");
-    elements.push_back(el(final));
-    return final;
-  }
-
-  if (use_random) {
-    const value_t final = random_value();
-    elements.push_back(el(final));
-    return final;
-  }
-
-  elements.push_back(no_modify_final_output());
+inline std::optional<value_t> append_final_output(Sequence &elements, const InputParser &input, value_t initial_value = 0)
+{
+  prepare_final_record(elements, input);
   return infer_sequence_final_output(elements, initial_value);
 }
 
@@ -196,7 +153,68 @@ inline std::pair<Sequence, std::optional<value_t>> prepare_sequence_for_streamin
 {
   Sequence prepared = elements;
   const auto final = append_final_output(prepared, input, initial_value);
-  return {prepared, final};
+  return {std::move(prepared), final};
+}
+
+struct PreparedPlayback {
+  Sequence elements;
+  Sequence reference;
+  std::optional<value_t> final;
+  bool require_sample = false;
+};
+
+inline void validate_queue_size(const Sequence &elements) {
+  if (elements.size() > max_size)
+    throw std::runtime_error(
+      "Sequence will not fit in buffers. size=" + std::to_string(elements.size()) + " max_size=" + std::to_string(max_size));
+}
+
+inline PreparedPlayback prepare_playback(const Sequence &elements, const InputParser &input, value_t initial_value, bool check) {
+  PreparedPlayback prepared;
+  prepared.elements = elements;
+  prepare_final_record(prepared.elements, input);
+  validate_queue_size(prepared.elements);
+  const auto execution = sequence_detail::execute(prepared.elements, initial_value, check ? &prepared.reference : nullptr);
+  prepared.final = execution.final;
+  // Checked no-strobe-only programs must still wait for the first sample.
+  // A genuinely empty program can complete without any samples.
+  prepared.require_sample = execution.emitted;
+  return prepared;
+}
+
+struct PlaybackOptions {
+  bool force;
+  bool check;
+  bool read;
+  bool wait;
+  double delay;
+  ReadbackTimeoutPolicy timeout;
+};
+
+inline PlaybackOptions playback_options(const InputParser &input, const bool force) {
+  const double delay = force && input.exists("-delay") ? parse_time(input, "-delay", "0") : 0.0;
+  if (!std::isfinite(delay) || delay < 0 || delay >= std::chrono::duration<double>(std::chrono::nanoseconds::max()).count())
+    throw std::invalid_argument("Invalid force trigger delay");
+  return {force, input.exists("-check"), input.exists("-read"), !input.exists("-dont_wait"),
+          delay, readback_timeout_policy(input)};
+}
+
+enum class PlaybackPhase { transmission, trigger, readback, completion, verification };
+
+struct PlaybackResult {
+  int rc;
+  PlaybackPhase phase;
+};
+
+inline const char *playback_timeout_text(PlaybackPhase phase) {
+  switch (phase) {
+    case PlaybackPhase::transmission: return "timed out transmitting sequence";
+    case PlaybackPhase::trigger: return output_fifo_ready_timeout_text;
+    case PlaybackPhase::readback: return "timed out waiting for readback data";
+    case PlaybackPhase::completion: return streamer_completion_timeout_text;
+    case PlaybackPhase::verification: return "timed out verifying streamer output";
+  }
+  return "playback timeout";
 }
 
 inline void dump_sequence(const Sequence &elements, const Verbosity &v)
@@ -213,9 +231,7 @@ inline void transmit_sequence(Transport &tr,
 {
   if (v.veryverbose)
     tr.report();
-  if (elements.size() > max_size)
-    throw std::runtime_error("Sequence will not fit in buffers. size=" + std::to_string(elements.size()) +
-                             " max_size=" + std::to_string(max_size));
+  validate_queue_size(elements);
   tr.send_sequence(elements);
   sc.status_report();
   if (v.veryverbose)
@@ -248,10 +264,8 @@ inline bool output_fifo_has_pending_data(StreamerControl &sc,
   return ctr_in > ctr_out;
 }
 
-template<typename StreamerControl>
-inline int wait_for_output_fifo_data(StreamerControl &sc,
-                                     const Verbosity &v,
-                                     const uint64_t max_cnt = default_output_fifo_ready_timeout_ms)
+template<typename StreamerControl, typename Check>
+inline int wait_for_output_fifo_data(StreamerControl &sc, const Verbosity &v, const uint64_t max_cnt, Check check)
 {
   if (v.veryverbose)
     std::cout << "Waiting for streamer output FIFO data before force trigger" << std::endl;
@@ -259,7 +273,9 @@ inline int wait_for_output_fifo_data(StreamerControl &sc,
   uint64_t ctr_in = 0;
   uint64_t ctr_out = 0;
   for (uint64_t cnt = 0; ; cnt++) {
-    if (output_fifo_has_pending_data(sc, ctr_in, ctr_out))
+    const bool ready = output_fifo_has_pending_data(sc, ctr_in, ctr_out);
+    check();
+    if (ready)
       return RC_OK;
     if (cnt >= max_cnt)
       break;
@@ -280,7 +296,7 @@ inline int force_trigger_when_output_fifo_ready(StreamerControl &sc,
                                                const Verbosity &v,
                                                const uint64_t output_fifo_ready_timeout_ms = default_output_fifo_ready_timeout_ms)
 {
-  const int rc = wait_for_output_fifo_data(sc, v, output_fifo_ready_timeout_ms);
+  const int rc = wait_for_output_fifo_data(sc, v, output_fifo_ready_timeout_ms, [] {});
   if (rc != RC_OK)
     return rc;
   if (v.verbose)
@@ -292,16 +308,13 @@ inline int force_trigger_when_output_fifo_ready(StreamerControl &sc,
 
 template<typename StreamerControl>
 inline int activate_trigger(StreamerControl &sc,
-                            const InputParser &input,
-                            const bool force_trigger,
+                            const PlaybackOptions &options,
                             const Verbosity &v,
                             const uint64_t output_fifo_ready_timeout_ms = default_output_fifo_ready_timeout_ms)
 {
-  if (force_trigger) {
-    if (input.exists("-delay")) {
-      const double delay = parse_time(input, "-delay", "0");
-      sleepd(delay);
-    }
+  if (options.force) {
+    if (options.delay > 0)
+      sleepd(options.delay);
     return force_trigger_when_output_fifo_ready(sc, v, output_fifo_ready_timeout_ms);
   } else {
     if (v.verbose)
@@ -330,86 +343,80 @@ inline void deactivate_trigger(StreamerControl &sc,
   }
 }
 
+// Owns only the cleanup obligation. A triggered chain stays triggered until
+// reset, so disarming alone is insufficient on a partial transmission or run.
 template<typename StreamerControl>
-inline void abort_streamer_after_timeout(StreamerControl &sc,
-                                         const bool force_trigger,
-                                         const Verbosity &v)
-{
-  // A triggered chain stays triggered until reset, so disarming alone is not a safe abort.
-  if (v.verbose)
-    std::cout << cyan << " ---> Stopping streamer after timeout." << rst << std::endl;
-  sc.stop(true);
-  deactivate_trigger(sc, force_trigger, v);
-  if (v.verbose)
-    std::cout << cyan << " ---> Resetting streamer after timeout." << rst << std::endl;
-  sc.reset_streamer();
-}
+class PlaybackSession {
+  StreamerControl &sc;
+  const bool force;
+  bool active = true;
 
-template<typename Convert>
-inline bool run_readback_check_phase(readback &rb,
-                                     Sequence &elements,
-                                     const InputParser &input,
-                                     const Verbosity &v,
-                                     Convert convert,
-                                     const ReadbackTimeoutPolicy &timeout_policy,
-                                     const value_t initial_value,
-                                     int &rc)
-{
-  bool rb_failure = false;
-  if (input.exists("-check")) {
-    // Readback comparison is done against the effective output stream, not necessarily
-    // against the original input representation. `convert(...)` lets callers normalize
-    // features such as non-BITLOAD updates before the check.
-    convert_readback_reference(convert, elements, initial_value);
-    drop_count0(elements);
-    if (v.veryverbose && input.exists("-dump-converted"))
-      elements.dump(std::cout, "% ");
-    if (v.veryverbose)
-      rb.check_fill_status();
-    const auto successful = rb.check(std::move(elements), timeout_policy);
-    if (!successful) {
-      rb_failure = true;
-      rc |= RC_ERROR_CHECK;
-      if (rb.last_operation_timed_out())
-        rc |= RC_TIMEOUT;
+  template<typename Action>
+  static void cleanup(Action action, const char *name) noexcept {
+    try {
+      action();
+    } catch (...) {
+      std::fprintf(stderr, "Failed to %s during playback abort\n", name);
     }
   }
-  return rb_failure;
-}
 
-inline void run_readback_dump_phase(readback &rb,
-                                    const InputParser &input,
-                                    const Verbosity &v,
-                                    const ReadbackTimeoutPolicy &timeout_policy)
-{
-  if (input.exists("-read")) {
-    if (v.veryverbose)
-      rb.check_fill_status();
-    rb.read_all(timeout_policy);
+public:
+  PlaybackSession(StreamerControl &control, bool forced) : sc(control), force(forced) {}
+  PlaybackSession(const PlaybackSession &) = delete;
+  PlaybackSession &operator=(const PlaybackSession &) = delete;
+
+  void release() noexcept { active = false; }
+
+  void finish(const Verbosity &v) {
+    deactivate_trigger(sc, force, v);
+    release();
   }
+
+  ~PlaybackSession() {
+    if (active) {
+      cleanup([&] { sc.stop(true); }, "stop streamer");
+      cleanup([&] { if (force) sc.trigger_clear(); else sc.trigger_disable(); }, "deactivate trigger");
+      cleanup([&] { sc.reset_streamer(); }, "reset streamer");
+    }
+  }
+};
+
+template<typename DMA, typename StreamerControl>
+inline int play_dma_sequence(
+  DMA &dma, StreamerControl &sc, const Verbosity &v, size_t size,
+  size_t repetitions = 1, std::optional<size_t> final_offset = std::nullopt,
+  uint64_t ready_timeout_ms = default_output_fifo_ready_timeout_ms) {
+  PlaybackSession session(sc, true);
+  dma.transfer_with_start(size, repetitions, final_offset, final_offset ? BYTES_TOTAL : 0, [&] {
+    if (wait_for_output_fifo_data(sc, v, ready_timeout_ms, [&] { dma.check_transfer(); }) != RC_OK)
+      throw StallTimeout(output_fifo_ready_timeout_text);
+    sc.trigger_force();
+  });
+  const int rc = sc.wait_to_complete(v);
+  if (rc == RC_OK)
+    session.finish(v);
+  return rc;
 }
 
-inline int run_post_execution_checks(streamer_control &sc,
-                                    readback &rb,
-                                    counter &ctr,
+template<typename StreamerControl, typename Readback, typename CounterBank>
+inline int run_post_execution_checks(StreamerControl &sc,
+                                    Readback &rb,
+                                    CounterBank &ctr,
                                     const std::optional<value_t> final,
-                                    const bool rb_failure,
-                                    const bool force_trigger,
+                                    bool rb_failure,
                                     const InputParser &input,
-                                    const Verbosity &v,
                                     int rc)
 {
   // The remaining checks are post-completion invariants for the whole streamer path.
   bool post_execution_check_failure = false;
-  const int wait_rc = sc.wait_to_complete(v);
-  rc |= wait_rc;
-  if (wait_rc & RC_TIMEOUT) {
-    std::cout << red << "Skipping post-completion checks because the streamer "
-              << streamer_completion_timeout_text << "." << rst << std::endl;
-    abort_streamer_after_timeout(sc, force_trigger, v);
-    return rc;
-  }
   sleep_1ms();
+  // An extra run can cross the FIFO after the checker saw its last expected
+  // element. Recheck once the streamer has finished and the status has settled.
+  if (input.exists("-check") && rb.filled()) {
+    std::cout << red << "Unexpected readback data after streamer completion." << rst << std::endl;
+    rb_failure = true;
+    rc |= RC_ERROR_CHECK;
+  }
   value_t final_qout = sc.get_qout();
   const bool match = final && final_qout == *final;
   std::cout << "send_and_trig(): Final qout=" << hex8(final_qout) << " [" << dec13(final_qout) << "]";
@@ -467,59 +474,82 @@ inline int run_post_execution_checks(streamer_control &sc,
   if (crcOK && rb_failure && !post_execution_check_failure)
     if (input.exists("-ignore_rb_error_if_crc_ok") || envVarExists("PP_IGNORE_RB_ERROR_IF_CRC_OK"))
       rc &= ~RC_ERROR_CHECK;
-  deactivate_trigger(sc, force_trigger, v);
   return rc;
 }
 
-template<typename Transport, typename Convert>
-inline int send_and_trig(Transport &tr,
-                        streamer_control &sc,
-                        readback &rb,
-                        counter &ctr,
-                        Sequence &elements,
-                        const InputParser &input,
-                        const bool force_trigger,
-                        const Verbosity &v,
-                        Convert convert)
+template<typename Transport, typename StreamerControl, typename Readback, typename CounterBank>
+inline PlaybackResult play_sequence(Transport &tr, StreamerControl &sc, Readback &rb, CounterBank &ctr,
+                                    const Sequence &elements, const InputParser &input, const bool force_trigger,
+                                    const Verbosity &v, uint64_t ready_timeout_ms = default_output_fifo_ready_timeout_ms,
+                                    const std::function<void()> &on_armed = {})
 {
-  // Contract:
-  // - `elements` is the caller-owned requested sequence and is left unchanged.
-  // - a working copy is prepared so the post-run qout state can be checked without mutating
-  //   cached text/binary/SCPI sequences.
-  // - if `-check` is enabled, only that working copy may be converted into a readback-friendly
-  //   form before comparison.
-  // - the return code accumulates multiple error bits instead of stopping at first failure.
-  int rc = RC_OK;
-  const value_t initial_value = sc.get_qout_streamer();
-  auto [working_elements, final] = prepare_sequence_for_streaming(elements, input, initial_value);
-  dump_sequence(working_elements, v);
-  rc |= transmit_sequence_checked(tr, sc, working_elements, v);
-  if (rc & RC_TIMEOUT)
-    return rc;
-  const auto timeout_policy = readback_timeout_policy(input);
-  const int trigger_rc = activate_trigger(sc, input, force_trigger, v);
-  rc |= trigger_rc;
-  if (trigger_rc != RC_OK)
-    return rc;
+  const auto options = playback_options(input, force_trigger);
+  auto prepared = prepare_playback(elements, input, sc.get_qout_streamer(), options.check);
+  dump_sequence(prepared.elements, v);
+  if (options.check && v.veryverbose && input.exists("-dump-converted"))
+    prepared.reference.dump(std::cout, "% ");
 
-  bool rb_failure = run_readback_check_phase(rb, working_elements, input, v, convert, timeout_policy, initial_value, rc);
-  run_readback_dump_phase(rb, input, v, timeout_policy);
+  PlaybackSession session(sc, options.force);
+  PlaybackResult result{RC_OK, PlaybackPhase::transmission};
+  try {
+    transmit_sequence(tr, sc, prepared.elements, v);
+    result.phase = PlaybackPhase::trigger;
+    result.rc = activate_trigger(sc, options, v, ready_timeout_ms);
+    if (result.rc != RC_OK)
+      return result;
+    if (!options.force && on_armed)
+      on_armed();
 
-  // -dont_wait deliberately skips successful post-execution cleanup; if a timeout has
-  // already made the operation fail, abort before returning to the caller.
-  if (input.exists("-dont_wait")) {
-    if (rc & RC_TIMEOUT)
-      abort_streamer_after_timeout(sc, force_trigger, v);
-    return rc;
+    result.phase = PlaybackPhase::readback;
+    bool rb_failure = false;
+    if (options.check) {
+      if (v.veryverbose)
+        rb.check_fill_status();
+      rb_failure = !rb.check(std::move(prepared.reference), options.timeout, prepared.require_sample);
+      if (rb_failure) {
+        result.rc |= RC_ERROR_CHECK;
+        if (rb.last_operation_timed_out()) {
+          result.rc |= RC_TIMEOUT;
+          return result;
+        }
+      }
+    }
+    if (options.read)
+      rb.read_all(options.timeout);
+    if (!options.wait) {
+      if (result.rc == RC_OK)
+        session.release(); // successful asynchronous playback remains active
+      return result;
+    }
+
+    result.phase = PlaybackPhase::completion;
+    const int wait_rc = sc.wait_to_complete(v);
+    result.rc |= wait_rc;
+    if (wait_rc != RC_OK) {
+      if (wait_rc & RC_TIMEOUT)
+        std::cout << red << "Skipping post-completion checks because the streamer "
+                  << streamer_completion_timeout_text << "." << rst << std::endl;
+      return result;
+    }
+    result.phase = PlaybackPhase::verification;
+    result.rc = run_post_execution_checks(sc, rb, ctr, prepared.final, rb_failure, input, result.rc);
+    if (result.rc == RC_OK)
+      session.finish(v);
+  } catch (const StallTimeout &e) {
+    std::cerr << e.what() << std::endl;
+    result.rc |= RC_TIMEOUT;
+  } catch (const ReadbackOverflow &e) {
+    std::cerr << e.what() << std::endl;
+    result.rc |= RC_ERROR_OVERFLOW;
   }
-
-  return run_post_execution_checks(sc, rb, ctr, final, rb_failure, force_trigger, input, v, rc);
+  return result;
 }
 
 template<typename Transport>
-inline int send_and_trig(Transport &tr, streamer_control &sc, readback &rb, counter &ctr,
-                        Sequence &elements, const InputParser &input, const bool force_trigger, const Verbosity &v) {
-  return send_and_trig(tr, sc, rb, ctr, elements, input, force_trigger, v, convert_for_readback_check);
+inline int send_and_trig(
+  Transport &tr, streamer_control &sc, readback &rb, counter &ctr,
+  const Sequence &elements, const InputParser &input, const bool force_trigger, const Verbosity &v) {
+  return play_sequence(tr, sc, rb, ctr, elements, input, force_trigger, v).rc;
 }
 
 constexpr bool force_trigger = true;

@@ -60,8 +60,17 @@ module preprocessor
 
   (* ramstyle = "M10K, no_rw_check" *) logic [WIDTH_TOTAL-1:0] memory [MEMORY_POSITIONS-1:0];
   logic [WIDTH_POSITION-1:0]   position;
+  logic [MEMORY_POSITIONS-1:0] initialized;
 
   assign position = control[BIT_POSITIONS_LO+WIDTH_POSITION-1:BIT_POSITIONS_LO];
+
+  // Invalidate the slots without resetting the RAM or its output register.
+  always_ff @(posedge clk) begin
+    if (reset)
+      initialized <= '0;
+    else if (store)
+      initialized[position] <= 1'b1;
+  end
 
   // -------------------------------------------------------------------------
   // Replay configuration and state
@@ -70,7 +79,11 @@ module preprocessor
   // length: number of positions to replay (1..MEMORY_POSITIONS); 0 => no replay
   localparam logic [WIDTH_POSITION:0] MAX_REPLAY_LENGTH = (WIDTH_POSITION+1)'(MEMORY_POSITIONS);
   wire [WIDTH_POSITION:0] req_len = data[WIDTH_POSITION:0];
-  wire req_len_valid = (req_len != '0) && (req_len <= MAX_REPLAY_LENGTH);
+  wire req_len_valid = (req_len != '0) && (data <= MAX_REPLAY_LENGTH);
+  wire [MEMORY_POSITIONS-1:0] missing;
+  for (genvar slot = 0; slot < MEMORY_POSITIONS; slot++) begin : gen_missing
+    assign missing[slot] = (req_len > slot) && !initialized[slot];
+  end
 
   logic active;
   logic infinite;
@@ -123,7 +136,7 @@ module preprocessor
       infinite        <= 1'b0;
       last_index      <= '0;
       i               <= '0;
-    end else if (replay && req_len_valid) begin
+    end else if (replay && req_len_valid && !(|missing)) begin
       active     <= 1'b1;
       infinite   <= (counter == '0);
       last_index <= WIDTH_POSITION'(req_len - 1'b1);

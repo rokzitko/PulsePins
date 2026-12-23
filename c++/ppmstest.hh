@@ -8,7 +8,6 @@
 #include <functional>
 #include <iostream>
 #include <string>
-#include <thread>
 #include <tuple>
 #include <unistd.h>
 #include <utility>
@@ -50,7 +49,12 @@ public:
   int test1(multistreamer &ms, qout &q, readback &rb, const InputParser &input, pio_out &pio) {
     std::cout << "test1 - one or another" << std::endl;
     const auto c = parse_count(input, "-c", "10");
+    const auto cm = ndx2mode(input.get_uint32("-mode", 1));
+    const auto timeout = input.exists("-timeout") || input.exists("-hard-timeout")
+      ? readback_timeout_policy(input) : checked_readback_timeout_policy(1.0);
     int rc = RC_OK;
+    PlaybackSession session1(ms.s1.sc, false), session2(ms.s2.sc, false);
+    PlaybackSession session3(ms.s3.sc, false), session4(ms.s4.sc, false);
     auto prepare = [&](int i, basic_streamer &st) {
       Sequence s;
       s.push_back(el(0b1, 0b1, true)); // pattern, mask
@@ -77,7 +81,6 @@ public:
     auto [v4, el4] = prepare(4, ms.s4);
     if (rc != RC_OK)
       return rc;
-    auto cm = ndx2mode(input.get_uint32("-mode", 1));
     q.cq.mode(cm);
     value_t result = combine(cm, v1, v2, v3, v4);
     Sequence el_ref;
@@ -87,16 +90,22 @@ public:
       std::cout << "comb_mode=" << to_string(cm) << " result=0x" << std::hex << result << std::endl;
     const bool trig_enabled = input.exists("-trig");
     const bool check = input.exists("-check");
-    std::thread trig(trig1, std::ref(pio), trig_enabled);
+    trig1(pio, trig_enabled);
     if (check) {
       usleep(10);
       if (verb.veryverbose) rb.check_fill_status();
-      const double timeout = 1.0;
-      int successful = rb.check(el_ref, timeout);
-      if (!successful)
-        rc |= RC_ERROR_CHECK;
+      try {
+        if (!rb.check(std::move(el_ref), timeout))
+          return RC_ERROR_CHECK | (rb.last_operation_timed_out() ? RC_TIMEOUT : RC_OK);
+      } catch (const ReadbackOverflow &e) {
+        std::cerr << e.what() << std::endl;
+        return RC_ERROR_OVERFLOW;
+      }
     }
-    trig.join();
+    session1.release();
+    session2.release();
+    session3.release();
+    session4.release();
     return rc;
   }
 

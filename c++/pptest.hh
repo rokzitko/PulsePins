@@ -90,7 +90,7 @@ public:
     elements.push_back(el(c, 0b01));
     elements.push_back(el(NoStrobe(c), 0b10)); // use -timeout for testing
     elements.push_back(el(c, 0b11));
-    return send_and_trig(fifo, sc, rb, ctr, elements, input, force_trigger, verb, drop<1>);
+    return send_and_trig(fifo, sc, rb, ctr, elements, input, force_trigger, verb);
   }
 
   int test6() {
@@ -145,7 +145,7 @@ public:
     elements.push_back(el(c, 0x00));
     elements.push_back(el(c, 0xff));
     elements.push_back(el(c, 0x00));
-    return send_and_trig(fifo, sc, rb, ctr, elements, input, force_trigger, verb, convert_for_readback_check);
+    return send_and_trig(fifo, sc, rb, ctr, elements, input, force_trigger, verb);
   }
 
   int test7() {
@@ -181,7 +181,7 @@ public:
     const auto c = parse_count(input, "-c", "10000");
     const auto vmax = parse_count(input, "-v", "10");
     auto elements = prepare_general_random_test_sequence(vmax, c);
-    return send_and_trig(fifo, sc, rb, ctr, elements, input, force_trigger, verb, convert_for_readback_check);
+    return send_and_trig(fifo, sc, rb, ctr, elements, input, force_trigger, verb);
   }
 
   int test9() {
@@ -190,8 +190,10 @@ public:
     auto c = parse_count(input, "-c", "1");
     auto v = parse_value(input, "-v", "0b11");
     elements.push_back(el(c, v));
-    int rc = send_and_trig(fifo, sc, rb, ctr, elements, input, force_trigger, verb);
     auto q = parse_value(input, "-q", std::to_string(0x12345678 & DATA_MASK));
+    int rc = send_and_trig(fifo, sc, rb, ctr, elements, input, force_trigger, verb);
+    if (rc != RC_OK)
+      return rc;
     sc.set_qout_override(q);
     sc.qout_select(output_override);
     const auto qout = sc.get_qout();
@@ -239,26 +241,7 @@ public:
     if (input.exists("-post")) // -post: regular element at the very end of the sequence
     elements.push_back(el(o, 0xCC));
 
-    // ** Generate an equivalent sequence
-    Sequence el_ref;
-    if (input.exists("-pre"))
-      el_ref.push_back(el(p, 0xAA));
-    if (input.exists("-mid"))
-      el_ref.push_back(el(m, 0xBB));
-    for (size_t n = 0; n < nr_replays; n++) {
-      for (size_t i = 0; i < repetitions; i++)
-        for (value_t v = 0; v < vmax; v++)
-          el_ref.push_back(el(c, v));
-      if (n != nr_replays-1 && input.exists("-sep"))
-        el_ref.push_back(el(s, 0xFF));
-    }
-    if (input.exists("-post"))
-      el_ref.push_back(el(o, 0xCC));
-    el_ref.push_back(el()); // final
-    el_ref = el_ref.merge();
-
-    auto replace_with_ref = [el_ref](Sequence &e){ e = el_ref; };
-    return send_and_trig(fifo, sc, rb, ctr, elements, input, force_trigger, verb, replace_with_ref);
+    return send_and_trig(fifo, sc, rb, ctr, elements, input, force_trigger, verb);
   }
 
   int test11() {
@@ -274,15 +257,40 @@ public:
   }
 
   // **** Triggering tests
-  static void trig12(trigger_int &trig_int, const bool enabled) {
-    if (enabled) {
-      constexpr int delay = 100*1000;
-      usleep(delay);
-      trig_int.write(1);
-      std::cout << "## Trigger sequence emitted." << std::endl;
-      usleep(delay);
-      trig_int.write(0);
-    }
+  int play_trigger_test(const Sequence &elements, uint32_t delay_us) {
+    if (!input.exists("-trig"))
+      return send_and_trig(fifo, sc, rb, ctr, elements, input, do_not_force_trigger, verb);
+
+    // Generate the PIO stimulus only after arming. Keep draining readback
+    // concurrently, especially for multi-stage retrigger tests.
+    std::future<void> worker;
+    // On exception this promise is destroyed first, waking any waiting worker
+    // before the future joins it and the caller's sequence goes out of scope.
+    std::promise<void> cancel;
+    auto on_armed = [&] {
+      worker = std::async(std::launch::async, [&, stop = cancel.get_future()] {
+        const auto delay = std::chrono::microseconds(delay_us);
+        for (const auto &e : elements) {
+          if (!e.is_trigger())
+            continue;
+          if (stop.wait_for(delay) == std::future_status::ready) {
+            trig_int.write(0);
+            return;
+          }
+          trig_int.write(e.trigger_pattern());
+        }
+        std::cout << "## Trigger sequence emitted." << std::endl;
+        stop.wait_for(delay);
+        trig_int.write(0);
+      });
+    };
+    const auto result = play_sequence(fifo, sc, rb, ctr, elements, input, do_not_force_trigger, verb,
+                                      default_output_fifo_ready_timeout_ms, on_armed);
+    if (result.rc != RC_OK)
+      cancel.set_value();
+    if (worker.valid())
+      worker.get();
+    return result.rc;
   }
 
   int test12() {
@@ -294,24 +302,7 @@ public:
     auto c = parse_count(input, "-c", "1");
     auto v = parse_value(input, "-v", "0b11");
     elements.push_back(el(c, v));
-    const bool trig_enabled = input.exists("-trig");
-    std::thread trig(trig12, std::ref(trig_int), trig_enabled);
-    int rc = send_and_trig(fifo, sc, rb, ctr, elements, input, do_not_force_trigger, verb);
-    trig.join();
-    return rc;
-  }
-
-  static void trig13(trigger_int &trig_int, const bool enabled, const trigger_t p, const trigger_t r) {
-    if (enabled) {
-      constexpr int delay = 200*1000;
-      usleep(delay);
-      trig_int.write(p);
-      usleep(delay);
-      trig_int.write(r);
-      std::cout << "## Trigger sequence emitted." << std::endl;
-      usleep(delay);
-      trig_int.write(0);
-    }
+    return play_trigger_test(elements, 100*1000);
   }
 
   int test13() {
@@ -326,26 +317,7 @@ public:
     auto c = parse_count(input, "-c", "1");
     auto v = parse_value(input, "-v", "0b11");
     elements.push_back(el(c, v));
-    const bool trig_enabled = input.exists("-trig");
-    std::thread trig(trig13, std::ref(trig_int), trig_enabled, p, r);
-    int rc = send_and_trig(fifo, sc, rb, ctr, elements, input, do_not_force_trigger, verb);
-    trig.join();
-    return rc;
-  }
-
-  static void trig14(trigger_int &trig_int, const bool enabled, const uint32_t cycles,
-                     const trigger_t p, const trigger_t r, const uint32_t delay) {
-    if (enabled) {
-      for (uint32_t i = 0; i < cycles; i++) {
-        usleep(delay);
-        trig_int.write(p);
-        usleep(delay);
-        trig_int.write(r);
-      }
-      std::cout << "## Trigger sequence emitted." << std::endl;
-      usleep(delay);
-      trig_int.write(0);
-    }
+    return play_trigger_test(elements, 200*1000);
   }
 
   int test14() {
@@ -365,23 +337,7 @@ public:
     elements.push_back(el(c, v));
     const bool trig_enabled = input.exists("-trig");
     const auto delay = trig_enabled ? parse_uint32(input, "-delay", "10000") : uint32_t{10000};
-    std::thread trig(trig14, std::ref(trig_int), trig_enabled, cycles, p, r, delay);
-    const int rc = send_and_trig(fifo, sc, rb, ctr, elements, input, do_not_force_trigger, verb);
-    trig.join();
-    return rc;
-  }
-
-  static void trig15(trigger_int &trig_int, const bool enabled, const uint32_t cycles,
-                     const trigger_t p, const trigger_t r, const uint32_t delay) {
-    if (enabled) {
-      for (uint32_t i = 0; i < cycles; i++) {
-        usleep(delay);
-        trig_int.write(i % 2 == 0 ? p : r);
-      }
-      std::cout << "## Trigger sequence emitted." << std::endl;
-      usleep(delay);
-      trig_int.write(0);
-    }
+    return play_trigger_test(elements, delay);
   }
 
   int test15() {
@@ -408,10 +364,7 @@ public:
     }
     const bool trig_enabled = input.exists("-trig");
     const auto delay = trig_enabled ? parse_uint32(input, "-delay", "100000") : uint32_t{100000}; // 100ms
-    std::thread trig(trig15, std::ref(trig_int), trig_enabled, cycles, p, r, delay);
-    const int rc = send_and_trig(fifo, sc, rb, ctr, elements, input, do_not_force_trigger, verb);
-    trig.join();
-    return rc;
+    return play_trigger_test(elements, delay);
   }
 
   int test16() {
@@ -422,6 +375,7 @@ public:
       std::cout << "cycles=" << cycles << std::endl;
       std::cout << "c=" << c << std::endl;
     }
+    PlaybackSession session(sc, force_trigger);
     for (size_t i = 0; cycles == 0 || i < cycles; i++) {
       value_t v = 0;
       for (int j = 0; j < WIDTH_DATA; j++)
@@ -429,8 +383,11 @@ public:
           v |= value_t{1} << j;
       const el e {c, BitFlip(v)};
       fifo.out(e);
-      if (i == max_size-1)
-        sc.trigger_force();
+      if (i == max_size-1) {
+        const int rc = force_trigger_when_output_fifo_ready(sc, verb);
+        if (rc != RC_OK)
+          return rc;
+      }
       if (verb.veryverbose && i > max_size && i % 100 == 0) {
         fifo.report();
         s.sc.status_report();
@@ -438,6 +395,7 @@ public:
     }
     if (verb.verbose)
       s.sc.status_report();
+    session.release();
     return RC_OK;
   }
 

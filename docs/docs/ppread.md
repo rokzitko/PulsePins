@@ -25,6 +25,8 @@ If any of ``-save-vcd``, ``-save-text``, or ``-save-binary`` is specified, `ppre
 the readback stream into a `Sequence`, writes the requested file(s), and prints a concise summary
 instead of dumping every captured run to the terminal.
 
+Reaching the configured capture deadline is a normal end of recording. If the readback FIFO overflows, `ppread` reports data loss and returns `RC_ERROR_OVERFLOW` (`32`) in both dump and export modes. An unexpected FIFO read failure also fails the command. In either case export stops before opening any output files; an existing file at the requested path still contains its previous data.
+
 A timeout does not force the hardware encoder to flush its active run. A run becomes available only when the value changes, its counter saturates, or `qout_valid` drops. Consequently, a constant valid level can produce an empty bounded capture, and the run active at timeout is omitted. Arrange a validity drop or value transition when the final run must be saved.
 
 ## Examples

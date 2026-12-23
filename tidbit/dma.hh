@@ -41,6 +41,15 @@ protected:
    }
 
 public:
+   static void validate_range(const uintmax_t address, const uintmax_t length) {
+     if (!length)
+       throw std::invalid_argument("DMA descriptor length must be nonzero");
+     checked_descriptor_u32(length, "length");
+     checked_descriptor_u32(address, "address");
+     if (length - 1 > UINT32_MAX - address)
+       throw std::out_of_range("DMA descriptor range exceeds 32-bit address space");
+   }
+
    c_dma(const mm &dev,
          const std::uintptr_t csr_base,
          const std::uintptr_t descriptor_base,
@@ -182,7 +191,9 @@ public:
      dma_csr_control.write((control | (uint32_t{1} << 2)) & ~(uint32_t{1} << 5) & ~(uint32_t{1} << 4)); // + stop on errors, - stop_descriptors, - global_interrupt,
    }
 
-   void enqueue(const uintmax_t src_addr, const uintmax_t dest_addr, const uint32_t length, const uint32_t control = 0UL) {
+   void enqueue(const uintmax_t src_addr, const uintmax_t dest_addr, const uintmax_t length, const uint32_t control = 0UL) {
+      validate_range(src_addr, length);
+      validate_range(dest_addr, length);
       if (verbose) {
         printf("physical src=0x%jx dest=0x%jx\n", src_addr, dest_addr);
         std::cout << "length(bytes)=" << std::dec << length << " 0x" << std::hex << length
@@ -190,29 +201,31 @@ public:
       }
       d_src_addr.write(checked_descriptor_u32(src_addr, "source address"));
       d_dest_addr.write(checked_descriptor_u32(dest_addr, "destination address"));
-      d_length.write(length);
+      d_length.write(static_cast<uint32_t>(length));
       d_control.write(control | descriptor_control_go);
    }
 
-   void enqueue_src_addr(const uintmax_t src_addr, const uint32_t length, const uint32_t control = 0UL) {
+   void enqueue_src_addr(const uintmax_t src_addr, const uintmax_t length, const uint32_t control = 0UL) {
+     validate_range(src_addr, length);
      if (verbose) {
        printf("physical src=0x%jx\n", src_addr);
        std::cout << "length(bytes)=" << std::dec << length << " 0x" << std::hex << length
          << " control=" << control << std::endl;
      }
      d_src_addr.write(checked_descriptor_u32(src_addr, "source address"));
-     d_length.write(length);
+     d_length.write(static_cast<uint32_t>(length));
      d_control.write(control | descriptor_control_go);
    }
 
-   void enqueue_dest_addr(const uintmax_t dest_addr, const uint32_t length, const uint32_t control = 0UL) {
+   void enqueue_dest_addr(const uintmax_t dest_addr, const uintmax_t length, const uint32_t control = 0UL) {
+     validate_range(dest_addr, length);
      if (verbose) {
        printf("physical dest=0x%jx\n", dest_addr);
        std::cout << "length(bytes)=" << std::dec << length << " 0x" << std::hex << length
          << " control=" << control << std::endl;
      }
      d_dest_addr.write(checked_descriptor_u32(dest_addr, "destination address"));
-     d_length.write(length);
+     d_length.write(static_cast<uint32_t>(length));
      d_control.write(control | descriptor_control_go);
    }
 
@@ -221,14 +234,16 @@ public:
    }
 
    // Add to queue and immediately initiate writing.
-   void send(const uintmax_t src_addr, const uintmax_t dest_addr, const uint32_t length) {
+   void send(const uintmax_t src_addr, const uintmax_t dest_addr, const uintmax_t length) {
+      validate_range(src_addr, length);
+      validate_range(dest_addr, length);
       reset();
       enqueue(src_addr, dest_addr, length);
       initiate_transfer();
       wait();
    }
 
-   void send(const uintmax_t paddr, const uint32_t length) {
+   void send(const uintmax_t paddr, const uintmax_t length) {
      send(paddr, 0, length);
    }
 
@@ -241,6 +256,9 @@ public:
      const size_t remainder = size % chunk_count;
      if (chunk_size == 0)
        throw std::invalid_argument("DMA chunk size must be nonzero");
+     if (ram_addr > UINT32_MAX || size - 1 > UINT32_MAX - ram_addr)
+       throw std::out_of_range("DMA chunk range exceeds 32-bit address space");
+     checked_descriptor_u32(chunk_size + remainder, "length");
      reset();
      for (size_t i = 0; i < chunk_count; i++) {
        if (i > (UINTPTR_MAX - ram_addr)/chunk_size)
