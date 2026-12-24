@@ -81,9 +81,12 @@ module preprocessor
   wire [WIDTH_POSITION:0] req_len = data[WIDTH_POSITION:0];
   wire req_len_valid = (req_len != '0) && (data <= MAX_REPLAY_LENGTH);
   wire [MEMORY_POSITIONS-1:0] missing;
-  for (genvar slot = 0; slot < MEMORY_POSITIONS; slot++) begin : gen_missing
-    assign missing[slot] = (req_len > slot) && !initialized[slot];
-  end
+  genvar slot;
+  generate
+    for (slot = 0; slot < MEMORY_POSITIONS; slot = slot+1) begin : gen_missing
+      assign missing[slot] = (req_len > slot) && !initialized[slot];
+    end
+  endgenerate
 
   logic active;
   logic infinite;
