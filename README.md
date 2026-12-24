@@ -50,6 +50,13 @@ Useful contributor documents:
 Reusable command examples for the PulsePins command-line tools are stored in [`recipes/`](recipes/).
 These files are separate from `tests/` so test executables and example command invocations are easier to find.
 
+## Related instruments
+
+Two other projects by the same author turn FPGA boards into laboratory instruments. Each has a ready SD-card image and a web page for every instrument:
+
+* [Red Pitaya Lab Instruments](https://auger.ijs.si/rpInstruments/) for the Red Pitaya STEMlab 125-14. Useful beside a pulse sequencer: a [time tagger](https://auger.ijs.si/rpInstruments/time-tagger/), a [photon counter](https://auger.ijs.si/rpInstruments/photon-counter/) and an [arbitrary waveform generator](https://auger.ijs.si/rpInstruments/arbitrary-waveform-generator/). A [timing controller](https://auger.ijs.si/rpInstruments/timing-controller-pulse-sequencer/) adds analog outputs, gated counting and branches on what it measured.
+* [RFSoC 4x2 Lab Instruments](https://auger.ijs.si/rfsocInstruments/) for radio frequencies, among them a [pulsed RF transceiver](https://auger.ijs.si/rfsocInstruments/pulsed-rf-transceiver/) for ESR, NV centers and qubits.
+
 ## License
 
 This project is released under the MIT License. You may use, copy, modify, merge, publish, distribute, sublicense,

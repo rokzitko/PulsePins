@@ -43,5 +43,12 @@ If you are upgrading from 2026.06, [select 100 MHz](ppreset.md#runtime-clock-set
 
 The [sequencer model](sequencer_model.md) explains how compact run-length-encoded elements become triggered output updates. Detailed subsystem pages then document the corresponding RTL, registers, software interfaces, timing behavior, and diagnostics.
 
+## Related instruments
+
+Two other projects by the same author turn FPGA boards into laboratory instruments. Each has a ready SD-card image and a web page for every instrument:
+
+* [Red Pitaya Lab Instruments](https://auger.ijs.si/rpInstruments/) for the Red Pitaya STEMlab 125-14. Useful beside a pulse sequencer: a [time tagger](https://auger.ijs.si/rpInstruments/time-tagger/), a [photon counter](https://auger.ijs.si/rpInstruments/photon-counter/) and an [arbitrary waveform generator](https://auger.ijs.si/rpInstruments/arbitrary-waveform-generator/). A [timing controller](https://auger.ijs.si/rpInstruments/timing-controller-pulse-sequencer/) adds analog outputs, gated counting and branches on what it measured.
+* [RFSoC 4x2 Lab Instruments](https://auger.ijs.si/rfsocInstruments/) for radio frequencies, among them a [pulsed RF transceiver](https://auger.ijs.si/rfsocInstruments/pulsed-rf-transceiver/) for ESR, NV centers and qubits.
+
 ![PulsePins logo](img/pulsepins.jpg){: .heartbeat style="height:100px;width:100px"}
 { .blink-img }
